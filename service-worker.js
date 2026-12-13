@@ -1,14 +1,15 @@
 // 每次改版請一起更新：這裡的 CACHE_NAME，以及 index.html 裡 style.css / app.js 的 ?v= 版本號
-var CACHE_NAME = 'find-your-life-v3';
+var CACHE_NAME = 'find-your-life-v4';
 var APP_FILES = [
   './',
   './index.html',
-  './style.css?v=3',
-  './app.js?v=3',
+  './style.css?v=4',
+  './app.js?v=4',
   './manifest.json',
   './icon.svg',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './images/hero.webp'
 ];
 
 self.addEventListener('install', function (event) {

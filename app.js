@@ -297,7 +297,8 @@
     var thisWeek = list.filter(function (w) { return w.date >= dateStr(monday); }).length;
     return h('div', null,
       h('div', { class: 'card hero' },
-        h('div', null, h('div', { class: 'muted small' }, '本週訓練'), h('div', { class: 'big' }, thisWeek + ' 次')),
+        h('div', { class: 'hero-art' },
+          h('div', null, h('div', { class: 'muted small' }, '本週訓練'), h('div', { class: 'big' }, thisWeek + ' 次'))),
         h('div', { class: 'row gap wrap' },
           h('button', { type: 'button', class: 'btn primary', onclick: function () { startWorkout(null); } }, '＋ 開始新訓練'),
           list.length ? h('button', { type: 'button', class: 'btn', onclick: function () { startWorkout(list[0]); } }, '照上次練') : null)),

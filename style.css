@@ -7,8 +7,8 @@
   --text: #0f172a;
   --muted: #64748b;
   --line: #e2e8f0;
-  --primary: #4f46e5;
-  --primary-soft: #eef2ff;
+  --primary: #3f7a5a;
+  --primary-soft: #e5f0e9;
   --danger: #e11d48;
   --ok: #059669;
   --radius: 16px;
@@ -129,7 +129,7 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 }
 .btn:active { transform: scale(0.97); background: #f1f5f9; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-.btn.primary:active { background: #4338ca; }
+.btn.primary:active { background: #2f6247; }
 .btn.danger { color: var(--danger); }
 .btn.small { min-height: 38px; padding: 6px 12px; font-size: 14px; }
 .btn.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
@@ -160,9 +160,9 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 /* 有滑鼠的裝置才有 hover 效果，手機不會卡在 hover 狀態 */
 @media (hover: hover) {
   .btn:hover { background: #f8fafc; }
-  .btn.primary:hover { background: #4338ca; }
+  .btn.primary:hover { background: #2f6247; }
   .icon-btn:hover { color: var(--danger); }
-  .workout-card:hover { box-shadow: 0 0 0 2px #c7d2fe; }
+  .workout-card:hover { box-shadow: 0 0 0 2px #b9d6c4; }
   .cal-nav:hover { color: var(--primary); }
 }
 
@@ -183,7 +183,17 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 .row.wrap > .btn.primary.grow { flex-basis: 100%; }
 
 /* ---------- 訓練 ---------- */
-.hero { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.hero { display: flex; flex-direction: column; align-items: stretch; gap: 12px; background: #fdf7e7; overflow: hidden; }
+/* 插畫在右側，左邊留白放「本週訓練」數字 */
+.hero-art {
+  margin: -14px -14px 0;
+  padding: 14px 16px;
+  aspect-ratio: 1200 / 514;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  background: url("images/hero.webp") right center / cover no-repeat;
+}
 .hero > .row { width: 100%; }
 .hero > .row > .btn { flex: 1 1 0; }
 .big { font-size: 30px; font-weight: 800; line-height: 1.2; }
@@ -272,7 +282,7 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 .cal-day.lv1 { color: #166534; }
 .lv2 { background: var(--lv2-bg); border-color: var(--lv2-bd); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12); }
 .cal-day.lv2 { color: #fff; }
-.cal-day.today { outline: 3px solid #22d3ee; outline-offset: 2px; }
+.cal-day.today { outline: 3px solid #f2b43c; outline-offset: 2px; }
 .cal-day.selected:not(.today) { outline: 2px solid var(--muted); outline-offset: 2px; }
 .cal-day:disabled, .wall-cell:disabled { opacity: 0.4; cursor: default; }
 .cal-foot { margin-top: 12px; font-size: 14px; color: var(--muted); }
@@ -288,7 +298,7 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 
 .wall-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16px, 1fr)); gap: 4px; margin-top: 10px; }
 .wall-cell { aspect-ratio: 1; border-radius: 4px; }
-.wall-cell.today { outline: 2px solid #22d3ee; outline-offset: 1px; }
+.wall-cell.today { outline: 2px solid #f2b43c; outline-offset: 1px; }
 .wall-progress { height: 10px; border-radius: 999px; background: var(--lv0-bg); overflow: hidden; margin-top: 10px; }
 .wall-bar { height: 100%; background: linear-gradient(90deg, var(--lv1-bd), var(--lv2-bg)); border-radius: 999px; transition: width 0.4s; }
 .wall-num { color: var(--text); font-size: 16px; }
@@ -392,6 +402,7 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 @media (max-width: 340px) {
   .app-main { padding-left: 10px; padding-right: 10px; }
   .card { padding: 12px; }
+  .hero-art { margin: -12px -12px 0; padding: 12px 14px; }
   .set-row { grid-template-columns: 22px 1fr 1fr 40px 32px; gap: 4px; }
   .cal-grid { gap: 4px; }
   .stat b { font-size: 22px; }
