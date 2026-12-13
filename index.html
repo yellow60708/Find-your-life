@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header class="app-header">
@@ -24,6 +24,7 @@
 
 <main class="app-main">
   <section id="pane-workout" class="pane" aria-label="訓練"></section>
+  <section id="pane-weight" class="pane" aria-label="體重" hidden></section>
   <section id="pane-goals" class="pane" aria-label="目標" hidden></section>
   <section id="pane-journal" class="pane" aria-label="日記" hidden></section>
   <section id="pane-data" class="pane" aria-label="匯出與備份" hidden></section>
@@ -40,12 +41,13 @@
 
 <nav class="tabbar" aria-label="主選單">
   <button type="button" data-tab="workout"><span class="ico" aria-hidden="true">🏋️</span>訓練</button>
+  <button type="button" data-tab="weight"><span class="ico" aria-hidden="true">⚖️</span>體重</button>
   <button type="button" data-tab="goals"><span class="ico" aria-hidden="true">🎯</span>目標</button>
   <button type="button" data-tab="journal"><span class="ico" aria-hidden="true">📓</span>日記</button>
   <button type="button" data-tab="data"><span class="ico" aria-hidden="true">📅</span>總覽</button>
 </nav>
 
 <datalist id="exercise-names"></datalist>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

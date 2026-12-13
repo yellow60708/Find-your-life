@@ -398,6 +398,30 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
 }
 
+/* ---------- 體重 ---------- */
+.btn.block { width: 100%; }
+.kg-field { align-items: center; min-width: 0; }
+.kg-field .input { width: 100%; min-width: 0; font-size: 20px; font-weight: 700; text-align: center; }
+#pane-weight input[type="date"] { flex: 0 1 46%; min-width: 0; }
+.seg { width: 100%; }
+.seg > .btn { flex: 1 1 0; padding-left: 4px; padding-right: 4px; }
+.chart-readout { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-height: 28px; }
+.chart-readout b { font-size: 22px; }
+.chart-box { width: 100%; overflow: hidden; }
+.weight-chart { display: block; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.weight-chart .grid { stroke: var(--line); stroke-width: 1; }
+.weight-chart .axis { fill: var(--muted); font-size: 11px; }
+.weight-chart .weight-line { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.weight-chart .weight-dot { fill: var(--primary); stroke: #fff; stroke-width: 2; }
+.weight-chart .weight-focus { fill: var(--primary); stroke: #fff; stroke-width: 2.5; }
+.weight-chart .crosshair { stroke: #94a3b8; stroke-width: 1; stroke-dasharray: 3 3; }
+.weight-chart .goal-line { stroke: #f2b43c; stroke-width: 1.5; stroke-dasharray: 6 4; }
+details.card > summary { cursor: pointer; font-weight: 700; min-height: 28px; }
+.weight-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.weight-row:last-child { border-bottom: 0; }
+.weight-row b { min-width: 72px; text-align: right; }
+.card > details > summary { cursor: pointer; padding: 10px 0 4px; }
+
 /* ---------- 很窄的手機（≤ 340px） ---------- */
 @media (max-width: 340px) {
   .app-main { padding-left: 10px; padding-right: 10px; }
