@@ -803,10 +803,12 @@
   var renderedDay = today();
 
   function renderHeader() {
-    $('today-label').textContent = new Date().toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+    $('today-label').textContent = new Date().toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }) + ' · Find Your Life';
   }
+  var TAB_TITLES = { workout: '訓練', goals: '目標', journal: '日記', data: '總覽' };
   function switchTab(tab) {
     currentTab = tab;
+    $('page-title').textContent = TAB_TITLES[tab];
     localStorage.setItem(TAB_KEY, tab);
     Object.keys(panes).forEach(function (k) { $('pane-' + k).hidden = k !== tab; });
     document.querySelectorAll('.tabbar button').forEach(function (b) {

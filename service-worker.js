@@ -1,9 +1,10 @@
-var CACHE_NAME = 'find-your-life-v2';
+// 每次改版請一起更新：這裡的 CACHE_NAME，以及 index.html 裡 style.css / app.js 的 ?v= 版本號
+var CACHE_NAME = 'find-your-life-v3';
 var APP_FILES = [
   './',
   './index.html',
-  './style.css',
-  './app.js',
+  './style.css?v=3',
+  './app.js?v=3',
   './manifest.json',
   './icon.svg',
   './icon-192.png',
@@ -12,7 +13,8 @@ var APP_FILES = [
 
 self.addEventListener('install', function (event) {
   event.waitUntil(caches.open(CACHE_NAME).then(function (cache) {
-    return cache.addAll(APP_FILES);
+    // no-cache：安裝時一定向伺服器確認，避免把瀏覽器快取裡的舊檔存進來
+    return cache.addAll(APP_FILES.map(function (url) { return new Request(url, { cache: 'no-cache' }); }));
   }).then(function () {
     return self.skipWaiting();
   }));
@@ -28,18 +30,17 @@ self.addEventListener('activate', function (event) {
   }));
 });
 
+// 網路優先：有網路就拿最新版（略過瀏覽器的 HTTP 快取），沒網路才用離線快取
 self.addEventListener('fetch', function (event) {
   var request = event.request;
   if (request.method !== 'GET') return;
+  var sameOrigin = new URL(request.url).origin === self.location.origin;
+  var networkRequest = sameOrigin ? new Request(request.url, { cache: 'no-cache', credentials: 'same-origin' }) : request;
 
-  event.respondWith(fetch(request).then(function (response) {
-    if (response.ok || response.type === 'opaque') {
+  event.respondWith(fetch(networkRequest).then(function (response) {
+    if (response.ok) {
       var copy = response.clone();
-      return caches.open(CACHE_NAME).then(function (cache) {
-        return cache.put(request, copy);
-      }).then(function () {
-        return response;
-      });
+      caches.open(CACHE_NAME).then(function (cache) { return cache.put(request, copy); });
     }
     return response;
   }).catch(function () {
