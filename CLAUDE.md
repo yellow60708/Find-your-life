@@ -1,0 +1,85 @@
+# Find Your Life：給 Claude 的專案說明
+
+## 使用者偏好
+- 用**繁體中文**回覆。
+- 匯出主要是貼到 **Samsung Notes**，所以用純文字，不要用 Markdown。
+- 大功能先討論、對齊樣式之後再實作。小修改可以直接做。
+- 使用者說「Commit 並推送」才 commit 和 push，一律推到 `main`。
+- 主要在三星手機上使用，所有畫面以手機為主（360px 寬）。
+
+## 專案概要
+- 純前端 PWA：`index.html`、`app.js`、`style.css`、`service-worker.js`、`manifest.json`，加上 `images/` 和圖示。
+- 沒有框架、沒有套件、沒有建置步驟。
+- 線上版：https://yellow60708.github.io/Find-your-life/ ，由 GitHub Pages 從 `main` 自動發佈，push 後約 1 分鐘生效。
+- 分頁（`data-tab` → 函式）：
+  - `workout` 訓練 → `renderWorkout`
+  - `weight` 體重 → `renderWeight`
+  - `goals` 今日 → `renderToday`。內部 key 仍叫 `goals`，畫面顯示「今日」，包含每日習慣、今天的待辦和短期目標。
+  - `journal` 日記 → `renderJournal`
+  - `data` 總覽 → `renderData`。包含打卡月曆、成長卡、打卡牆、分享到筆記、備份。
+
+## app.js 結構
+- 整支程式包在一個 IIFE 裡，ES5 寫法。
+- 用 `h(tag, props, ...children)` 建立 DOM，`append()` 會略過 null。
+- `svgEl()` 建立 SVG 元素，用在體重曲線和進度環。
+- 主要區段依序為：小工具、資料、匯出（純文字）、休息計時、訓練、體重、今日、目標、日記、打卡、彩帶、資料保護、匯出與備份、分頁。
+
+## 資料（localStorage）
+- **`fyl_data_v2`**：主要資料。**不要改這個 key**；要改格式就寫轉換程式。欄位有：
+  - `workouts`、`goals`、`journal`
+  - `weights[{date,kg}]`，每天一筆；`weightGoal`
+  - `habits[{id,name,icon,color,days[0-6],createdAt}]`、`habitsInit`、`habitLog{date:[habitId]}`
+  - `todos[{text,date,done,doneAt}]`
+  - `activeDays[]`、`checkins{date:0|1|2}`
+- **新增欄位時**，三個地方都要改：
+  1. `normalize()` 要驗證新欄位並補預設值。
+  2. `restoreBackup()` 要合併新欄位。
+  3. `buildText()`（分享到筆記）視需要加入。
+- **其他 key**：
+  - `fyl_tab`：目前分頁
+  - `fyl_rest_seconds`：組間休息秒數
+  - `fyl_journal_draft`：日記草稿
+  - `fyl_last_backup`：上次備份時間，超過 14 天會提醒
+- 舊版資料（`simple_logs_*` 等）沒有轉換，不要動它。
+
+## 打卡邏輯
+- 燈號：0 = 沒打卡，1 = 淺綠，2 = 綠。手動點過的以手動為準（`checkins`）。
+- 自動判斷：
+  - 當天有記錄任何東西 → 1。
+  - 有訓練，或排定的習慣全部完成 → 2。
+- 起算日 `startDate()`：最早的一筆紀錄，但不早於 2026-01-01。打卡牆從起算的那個月開始畫。
+- 成長卡：累計點亮 1／7／30／100 天，對應 `images/grow-1~4.webp`。
+
+## 發佈新版本（每次改程式或圖片都要做）
+1. `index.html` 裡的 `style.css?v=N`、`app.js?v=N`，`N` 加 1。
+2. `service-worker.js` 裡的 `CACHE_NAME = 'find-your-life-vN'` 和 `APP_FILES` 的 `?v=N`，改成同一個數字。
+3. 新增的圖片要加進 `APP_FILES`。
+
+目前版本是 **v8**。
+
+## 設計
+- 暖色系，變數都在 `style.css` 的 `:root`：
+  - 底色 `--bg #f7f3ea`
+  - 主色墨綠 `--primary #3f7a5a`
+  - 「今天」的外框是暖黃 `#f2b43c`
+  - 打卡用柔和的綠 `--lv1-*`、`--lv2-*`
+- 插畫和圖示都是使用者提供的，屬於同一套風格（鼠尾草綠、米色、手繪感）。去背後放在 `images/`。
+- 底部分頁列用 inline SVG 線條圖示，不用 emoji。習慣的圖示可以用 emoji。
+- 觸控目標至少 46px，輸入框字級 16px（避免手機自動放大）。
+
+## 測試方式
+- 在專案資料夾執行 `python -m http.server 8765`（`.claude/launch.json` 裡的 `static`）。電腦上沒有 Node。
+- 在 360×780 檢查：
+  - 有沒有水平捲動（`scrollWidth` 是否等於 360）。
+  - console 有沒有錯誤。
+- 測試前先把 `fyl_data_v2` 存進 sessionStorage，測完要還原。
+- 測完把視窗設回 desktop。
+
+## 討論過、還沒做的點子
+- 訓練中螢幕不休眠（Wake Lock）。
+- 備份改用分享選單，直接存到雲端。
+- 新版本提示。
+- 個人紀錄 🏆 和動作進步曲線。
+- 每週回顧卡片。
+- 把 `app.js` 拆成多個檔案。
+- 刻意不做：推播提醒、深色模式。
