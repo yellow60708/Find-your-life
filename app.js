@@ -6,6 +6,8 @@
   var TAB_KEY = 'fyl_tab';
   var REST_KEY = 'fyl_rest_seconds';
   var DRAFT_KEY = 'fyl_journal_draft';
+  var BACKUP_KEY = 'fyl_last_backup';   // 上次下載備份的時間（毫秒）
+  var BACKUP_REMIND_DAYS = 14;
   var WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
   var DEFAULT_EXERCISES = ['臥推', '上斜臥推', '深蹲', '硬舉', '肩推', '引體向上', '槓鈴划船', '滑輪下拉', '二頭彎舉', '三頭下壓', '腿推', '腿彎舉', '跑步', '平板支撐'];
 
@@ -109,6 +111,7 @@
     if (data.activeDays.indexOf(today()) < 0) data.activeDays.push(today());
     try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); }
     catch (e) { toast('儲存失敗：瀏覽器空間可能已滿'); }
+    updateBackupDot();
   }
 
   // ---------- 匯出（純文字） ----------
@@ -1008,7 +1011,7 @@
     var nextG = GROW[idx + 1];
     var cur = idx >= 0 ? GROW[idx] : null;
     return h('div', { class: 'grow-card' },
-      h('img', { src: (cur || GROW[0]).img, alt: cur ? cur.name : '還沒發芽', class: 'grow-img' + (cur ? '' : ' faded'), width: 72, height: 72 }),
+      h('img', { src: (cur || GROW[0]).img, alt: cur ? cur.name : '還沒發芽', class: 'grow-img' + (cur ? '' : ' faded'), width: 64, height: 81 }),
       h('div', { class: 'grow' },
         h('div', null, h('strong', null, cur ? cur.name : '種子'), h('span', { class: 'muted small' }, ' · 累計點亮 ' + n + ' 天')),
         h('div', { class: 'grow-steps' }, GROW.map(function (g, i) {
@@ -1098,6 +1101,58 @@
     })(t0);
   }
 
+  // ---------- 資料保護：持久儲存 + 備份提醒 ----------
+  var persistState = 'checking';   // checking / yes / no / unsupported
+  function requestPersist() {
+    if (!navigator.storage || !navigator.storage.persist) { persistState = 'unsupported'; return; }
+    navigator.storage.persisted().then(function (ok) {
+      return ok ? true : navigator.storage.persist();
+    }).then(function (ok) {
+      persistState = ok ? 'yes' : 'no';
+    }, function () {
+      persistState = 'no';
+    }).then(function () {
+      if (currentTab === 'data') renderData();
+    });
+  }
+  function hasAnyData() {
+    return data.workouts.length + data.goals.length + data.journal.length + data.weights.length > 0;
+  }
+  function lastBackupAt() { return Number(localStorage.getItem(BACKUP_KEY)) || 0; }
+  function daysSince(ts) { return Math.floor((Date.now() - ts) / 86400000); }
+  function backupDue() {
+    if (!hasAnyData()) return false;
+    var last = lastBackupAt();
+    return !last || daysSince(last) >= BACKUP_REMIND_DAYS;
+  }
+  function updateBackupDot() {
+    var b = document.querySelector('.tabbar button[data-tab="data"]');
+    if (b) b.classList.toggle('needs-backup', backupDue());
+  }
+  function backupStatusText() {
+    var last = lastBackupAt();
+    if (!last) return '還沒備份過';
+    var d = daysSince(last);
+    return '上次備份：' + (d === 0 ? '今天' : d + ' 天前') + '（' + dateStr(new Date(last)) + '）';
+  }
+  function persistText() {
+    return {
+      checking: '正在確認儲存狀態…',
+      yes: '🔒 已啟用持久儲存：手機空間不足時，系統不會自動清掉你的紀錄。',
+      no: '⚠️ 瀏覽器沒有同意持久儲存，空間不足時紀錄可能被清掉，請定期備份。把 App 加到主畫面通常就會同意。',
+      unsupported: '⚠️ 這個瀏覽器不支援持久儲存，請定期備份。'
+    }[persistState];
+  }
+  function backupBanner() {
+    if (!backupDue()) return null;
+    var last = lastBackupAt();
+    return h('div', { class: 'card banner-warn' },
+      h('div', { class: 'grow' },
+        h('strong', null, last ? '已經 ' + daysSince(last) + ' 天沒備份了' : '還沒備份過紀錄'),
+        h('p', { class: 'small' }, '紀錄只存在這支手機裡，下載一份備份存到雲端硬碟比較安心。')),
+      h('button', { type: 'button', class: 'btn primary', onclick: backup }, '立即備份'));
+  }
+
   // ---------- 匯出與備份 ----------
   function renderData() {
     var root = $('pane-data');
@@ -1112,7 +1167,9 @@
     function stat(n, label) { return h('div', { class: 'stat' }, h('b', null, String(n)), h('span', { class: 'muted small' }, label)); }
 
     var level = makeLevelFn();
+    updateBackupDot();
     append(root, [
+      backupBanner(),
       calendarCard(level),
       h('div', { class: 'card' }, growCard(level)),
       wallCard(level),
@@ -1129,6 +1186,8 @@
       h('h2', { class: 'section-title' }, '備份與還原'),
       h('div', { class: 'card stack' },
         h('p', { class: 'muted small' }, '資料只存在這台裝置的瀏覽器裡，換手機或清除瀏覽器資料前請先備份。'),
+        h('p', { class: 'small backup-status' }, backupStatusText()),
+        h('p', { class: 'muted small' }, persistText()),
         h('div', { class: 'row gap' },
           h('button', { type: 'button', class: 'btn grow', onclick: backup }, '下載備份'),
           h('button', { type: 'button', class: 'btn grow', onclick: function () { fileInput.click(); } }, '從備份還原')),
@@ -1138,6 +1197,9 @@
   function backup() {
     var payload = { app: 'Find Your Life', version: 2, exportedAt: new Date().toISOString(), data: data };
     download('Find-Your-Life-backup_' + today() + '.json', JSON.stringify(payload, null, 2), 'application/json');
+    localStorage.setItem(BACKUP_KEY, String(Date.now()));
+    toast('已下載備份，記得存到雲端硬碟或 Samsung Cloud');
+    if (currentTab === 'data') renderData(); else updateBackupDot();
   }
   function restoreBackup(input) {
     var file = input.files[0];
@@ -1206,6 +1268,8 @@
   });
 
   switchTab(currentTab);
+  updateBackupDot();
+  requestPersist();
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {

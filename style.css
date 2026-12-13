@@ -426,7 +426,7 @@ details.card > summary { cursor: pointer; font-weight: 700; min-height: 28px; }
 .cal-day.pre, .wall-cell.pre { background: transparent; border: 1px dashed var(--lv0-bd); color: transparent; }
 .legend .wall-cell.pre { display: inline-block; }
 .grow-card { display: flex; align-items: center; gap: 14px; }
-.grow-img { width: 72px; height: 72px; object-fit: contain; flex: 0 0 auto; }
+.grow-img { width: 64px; height: 81px; object-fit: contain; flex: 0 0 auto; }
 .grow-img.faded { filter: grayscale(1); opacity: 0.35; }
 .grow-steps { display: flex; gap: 4px; margin: 6px 0 4px; }
 .grow-step { flex: 1; text-align: center; font-size: 11px; padding: 2px 0; border-radius: 999px; background: var(--lv0-bg); color: var(--muted); }
@@ -438,6 +438,24 @@ details.card > summary { cursor: pointer; font-weight: 700; min-height: 28px; }
 
 /* ---------- 彩帶 ---------- */
 .confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 50; }
+
+/* ---------- 備份提醒 ---------- */
+.banner-warn { display: flex; align-items: center; gap: 12px; background: #fdf3d8; box-shadow: 0 0 0 1px #f2d796; }
+.banner-warn p { margin-top: 2px; color: #7a5b12; }
+.banner-warn .btn { flex: 0 0 auto; }
+.backup-status { font-weight: 700; }
+.tabbar button { position: relative; }
+.tabbar button.needs-backup .ico::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 12px);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f2b43c;
+  box-shadow: 0 0 0 2px #fff;
+}
 
 /* ---------- 很窄的手機（≤ 340px） ---------- */
 @media (max-width: 340px) {
