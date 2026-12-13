@@ -1,13 +1,13 @@
 {
   "id": "./index.html",
-  "name": "Find Your Life · 30-Minute Moments",
+  "name": "Find Your Life · 訓練・目標・日記",
   "short_name": "Find Your Life",
-  "description": "記錄每半小時的生活足跡，慢慢找回自己的步調。",
+  "description": "記錄健身訓練、設定短期目標、寫日記，並匯出成筆記。",
   "lang": "zh-TW",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f8fafc",
+  "background_color": "#f6f7fb",
   "theme_color": "#4f46e5",
   "icons": [
     {
@@ -26,7 +26,7 @@
       "src": "icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

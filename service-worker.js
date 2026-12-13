@@ -1,4 +1,4 @@
-var CACHE_NAME = 'find-your-life-v1';
+var CACHE_NAME = 'find-your-life-v2';
 var APP_FILES = [
   './',
   './index.html',

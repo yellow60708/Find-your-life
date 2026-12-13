@@ -1,505 +1,837 @@
 (function () {
   'use strict';
 
-  function padZero(value) { return String(value).padStart(2, '0'); }
-  function localDateString(date) {
-    return date.getFullYear() + '-' + padZero(date.getMonth() + 1) + '-' + padZero(date.getDate());
+  // ---------- 小工具 ----------
+  var DATA_KEY = 'fyl_data_v2';
+  var TAB_KEY = 'fyl_tab';
+  var REST_KEY = 'fyl_rest_seconds';
+  var DRAFT_KEY = 'fyl_journal_draft';
+  var WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+  var DEFAULT_EXERCISES = ['臥推', '上斜臥推', '深蹲', '硬舉', '肩推', '引體向上', '槓鈴划船', '滑輪下拉', '二頭彎舉', '三頭下壓', '腿推', '腿彎舉', '跑步', '平板支撐'];
+
+  function $(id) { return document.getElementById(id); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function dateStr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function today() { return dateStr(new Date()); }
+  function parseDate(s) { var p = String(s).split('-').map(Number); return new Date(p[0], (p[1] || 1) - 1, p[2] || 1); }
+  function fmtDate(s) { return s + '（' + WEEKDAYS[parseDate(s).getDay()] + '）'; }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function str(v) { return typeof v === 'string' ? v : (v == null ? '' : String(v)); }
+
+  // 建立 DOM 元素：h('div', { class: 'x', onclick: fn }, 子元素...)
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    if (props) {
+      Object.keys(props).forEach(function (k) {
+        var v = props[k];
+        if (v == null || v === false) return;
+        if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+        else if (k === 'class') el.className = v;
+        else if (k in el && k !== 'list') el[k] = v;
+        else el.setAttribute(k, v);
+      });
+    }
+    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+  function append(el, child) {
+    if (child == null || child === false) return;
+    if (Array.isArray(child)) child.forEach(function (c) { append(el, c); });
+    else el.append(child);
   }
 
-  var todayStr = localDateString(new Date());
-  var dateElem = document.getElementById('current-date');
-  dateElem.textContent = new Date().toLocaleDateString('zh-TW', { month: 'short', day: 'numeric', weekday: 'short' });
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 2500);
+  }
 
-  var tabNames = ['log', 'grid', 'todo', 'list'];
-  window.switchTab = function (target) {
-    if (tabNames.indexOf(target) < 0) return;
-    tabNames.forEach(function (name) {
-      document.getElementById('tab-pane-' + name).classList.toggle('hidden', name !== target);
-      var button = document.getElementById('tab-btn-' + name);
-      button.className = name === target
-        ? 'flex-1 py-2 rounded-lg transition-all bg-white text-slate-900 shadow-sm'
-        : 'flex-1 py-2 rounded-lg transition-all text-slate-500 hover:text-slate-900';
-      button.setAttribute('aria-selected', name === target ? 'true' : 'false');
+  // ---------- 資料 ----------
+  function normalize(d) {
+    d = d && typeof d === 'object' ? d : {};
+    function arr(v) { return Array.isArray(v) ? v.filter(function (x) { return x && typeof x === 'object'; }) : []; }
+    return {
+      workouts: arr(d.workouts).map(function (w) {
+        return {
+          id: str(w.id) || uid(), date: str(w.date) || today(), title: str(w.title), note: str(w.note),
+          createdAt: Number(w.createdAt) || 0,
+          exercises: arr(w.exercises).map(function (e) {
+            return {
+              id: str(e.id) || uid(), name: str(e.name),
+              sets: arr(e.sets).map(function (s) { return { weight: str(s.weight), reps: str(s.reps), done: Boolean(s.done) }; })
+            };
+          })
+        };
+      }),
+      goals: arr(d.goals).map(function (g) {
+        return { id: str(g.id) || uid(), text: str(g.text), due: str(g.due), done: Boolean(g.done), doneAt: Number(g.doneAt) || null, createdAt: Number(g.createdAt) || 0 };
+      }),
+      journal: arr(d.journal).map(function (e) {
+        return { id: str(e.id) || uid(), date: str(e.date) || today(), text: str(e.text), createdAt: Number(e.createdAt) || 0, updatedAt: Number(e.updatedAt) || 0 };
+      }),
+      // 有使用 App（新增或修改資料）的日期，給打卡月曆用
+      activeDays: Array.isArray(d.activeDays) ? d.activeDays.filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x); }) : [],
+      // 手動打卡：{ '2026-12-13': 0 | 1 | 2 }
+      checkins: (function (c) {
+        var out = {};
+        if (c && typeof c === 'object') Object.keys(c).forEach(function (k) {
+          var v = Number(c[k]);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && (v === 0 || v === 1 || v === 2)) out[k] = v;
+        });
+        return out;
+      })(d.checkins)
+    };
+  }
+  function load() {
+    try { return normalize(JSON.parse(localStorage.getItem(DATA_KEY))); }
+    catch (e) { return normalize(null); }
+  }
+  var data = load();
+  function save() {
+    if (data.activeDays.indexOf(today()) < 0) data.activeDays.push(today());
+    try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); }
+    catch (e) { toast('儲存失敗：瀏覽器空間可能已滿'); }
+  }
+
+  // ---------- 匯出（純文字） ----------
+  function fmtSet(s) {
+    var w = str(s.weight).trim(), r = str(s.reps).trim();
+    if (w && r) return w + 'kg×' + r;
+    if (w) return w + 'kg';
+    if (r) return r + ' 下';
+    return '—';
+  }
+  function volume(w) {
+    var total = 0;
+    w.exercises.forEach(function (e) {
+      e.sets.forEach(function (s) {
+        var kg = parseFloat(s.weight), reps = parseInt(s.reps, 10);
+        if (isFinite(kg) && isFinite(reps)) total += kg * reps;
+      });
     });
-    if (target === 'grid') renderGrid();
-    if (target === 'list') renderLogs();
-    if (target === 'todo') renderTodos();
-  };
-
-  var allSlots = [];
-  for (var h = 0; h < 24; h++) {
-    allSlots.push(padZero(h) + ':00 - ' + padZero(h) + ':30');
-    allSlots.push(padZero(h) + ':30 - ' + padZero((h + 1) % 24) + ':00');
+    return Math.round(total);
   }
-  function getCurrentTimeSlot() {
-    var now = new Date();
-    var startMin = now.getMinutes() < 30 ? '00' : '30';
-    var endMin = startMin === '00' ? '30' : '00';
-    var startHour = now.getHours();
-    var endHour = startMin === '00' ? startHour : (startHour + 1) % 24;
-    return padZero(startHour) + ':' + startMin + ' - ' + padZero(endHour) + ':' + endMin;
+  function workoutTitle(w) { return fmtDate(w.date) + (w.title.trim() ? ' ' + w.title.trim() : ' 訓練'); }
+  // 純文字格式：Samsung Notes、備忘錄、LINE 都不吃 Markdown，貼上直接好讀
+  function workoutText(w) {
+    var lines = ['🏋️ ' + workoutTitle(w)];
+    w.exercises.forEach(function (ex) {
+      lines.push('・' + (ex.name || '未命名動作') + '：' + (ex.sets.length ? ex.sets.map(fmtSet).join('、') : '—'));
+    });
+    var v = volume(w);
+    if (v) lines.push('總訓練量：' + v + ' kg');
+    if (w.note.trim()) lines.push('備註：' + w.note.trim());
+    return lines.join('\n');
   }
-
-  var selectElem = document.getElementById('time-slot-select');
-  allSlots.forEach(function (slot) {
-    var option = document.createElement('option');
-    option.value = slot;
-    option.textContent = slot;
-    selectElem.appendChild(option);
-  });
-  selectElem.value = getCurrentTimeSlot();
-  document.getElementById('reset-slot-btn').addEventListener('click', function () {
-    selectElem.value = getCurrentTimeSlot();
-  });
-
-  var TODO_STORAGE_KEY = 'simple_todos_' + todayStr;
-  function getTodos() {
-    try { return JSON.parse(localStorage.getItem(TODO_STORAGE_KEY) || '[]'); }
-    catch (error) { return []; }
+  function goalText(g) {
+    return (g.done ? '☑ ' : '☐ ') + g.text + (g.due ? '（截止 ' + g.due + '）' : '');
   }
-  function renderTodos() {
-    var todos = getTodos();
-    document.getElementById('todo-stats').textContent = todos.filter(function (todo) { return todo.done; }).length + '/' + todos.length;
-    var list = document.getElementById('todo-list');
-    list.replaceChildren();
-    if (!todos.length) {
-      list.textContent = '設定 1~3 個今天最重要的目標吧！';
-      list.className = 'space-y-1.5 max-h-72 overflow-y-auto pr-1 text-xs text-slate-400 py-2';
+  function journalText(e) { return '📓 ' + fmtDate(e.date) + '\n' + e.text; }
+  function buildText(scope) {
+    var all = scope === 'all';
+    var line = '────────────';
+    var parts = ['Find Your Life（匯出日期 ' + today() + '）'];
+    if (all || scope === 'goals') {
+      var goals = data.goals.slice().sort(function (a, b) { return Number(a.done) - Number(b.done) || byDue(a, b); });
+      parts.push('', '【目標】', goals.length ? goals.map(goalText).join('\n') : '（無）');
+    }
+    if (all || scope === 'workouts') {
+      var ws = sortedWorkouts().filter(function (w) { return w.exercises.length || w.note.trim(); });
+      parts.push('', '【訓練紀錄】');
+      parts.push(ws.length ? ws.map(workoutText).join('\n' + line + '\n') : '（無）');
+    }
+    if (all || scope === 'journal') {
+      var js = sortedJournal();
+      parts.push('', '【日記】');
+      parts.push(js.length ? js.map(journalText).join('\n' + line + '\n') : '（無）');
+    }
+    return parts.join('\n') + '\n';
+  }
+  function download(filename, text, type) {
+    var url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
+    var link = h('a', { href: url, download: filename });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+  // 手機上用系統分享（可直接送到備忘錄 / Notion），電腦上複製到剪貼簿
+  function shareText(title, text) {
+    var isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (navigator.share && isTouch) {
+      navigator.share({ title: title, text: text }).catch(function (e) {
+        if (!e || e.name !== 'AbortError') copyText(title, text);
+      });
       return;
     }
-    list.className = 'space-y-1.5 max-h-72 overflow-y-auto pr-1';
-    todos.forEach(function (todo) {
-      var row = document.createElement('div');
-      row.className = 'flex items-center gap-2 rounded-lg border border-slate-100 px-2.5 py-2';
-      var checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.checked = Boolean(todo.done);
-      checkbox.className = 'accent-slate-900';
-      checkbox.setAttribute('aria-label', '完成目標：' + todo.text);
-      checkbox.addEventListener('change', function () {
-        var items = getTodos();
-        var item = items.find(function (entry) { return entry.id === todo.id; });
-        if (item) { item.done = checkbox.checked; saveTodos(items); }
+    copyText(title, text);
+  }
+  function copyText(title, text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        toast('已複製，可以貼到 Samsung Notes');
+      }, function () { download(title + '.txt', text, 'text/plain'); });
+    } else {
+      download(title + '.txt', text, 'text/plain');
+    }
+  }
+
+  // ---------- 休息計時 ----------
+  var restSeconds = Number(localStorage.getItem(REST_KEY)) || 90;
+  var restEnd = 0;
+  var restTimer = null;
+  var audioCtx = null;
+  function unlockAudio() {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { audioCtx = null; }
+  }
+  function beep() {
+    if (!audioCtx) return;
+    var start = audioCtx.currentTime + 0.02;
+    [880, 660, 880].forEach(function (freq, i) {
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      var t = start + i * 0.34;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.22, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+  function startRest(seconds) {
+    if (seconds) { restSeconds = seconds; localStorage.setItem(REST_KEY, String(seconds)); }
+    unlockAudio();
+    restEnd = Date.now() + restSeconds * 1000;
+    $('rest-bar').hidden = false;
+    clearInterval(restTimer);
+    restTimer = setInterval(tickRest, 250);
+    tickRest();
+  }
+  function stopRest() {
+    clearInterval(restTimer);
+    restTimer = null;
+    $('rest-bar').hidden = true;
+  }
+  function tickRest() {
+    var left = Math.max(0, Math.ceil((restEnd - Date.now()) / 1000));
+    $('rest-time').textContent = pad(Math.floor(left / 60)) + ':' + pad(left % 60);
+    if (left <= 0) {
+      stopRest();
+      beep();
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      toast('休息結束，下一組！');
+    }
+  }
+  $('rest-add').addEventListener('click', function () { restEnd += 30000; tickRest(); });
+  $('rest-stop').addEventListener('click', stopRest);
+
+  // ---------- 訓練 ----------
+  var editingWorkoutId = null;
+
+  function sortedWorkouts() {
+    return data.workouts.slice().sort(function (a, b) { return b.date.localeCompare(a.date) || b.createdAt - a.createdAt; });
+  }
+  function lastSetsFor(name, excludeId) {
+    var list = sortedWorkouts();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === excludeId) continue;
+      var ex = list[i].exercises.find(function (e) { return e.name === name; });
+      if (ex && ex.sets.length) return { date: list[i].date, sets: ex.sets };
+    }
+    return null;
+  }
+  function refreshExerciseNames() {
+    var names = new Set();
+    data.workouts.forEach(function (w) { w.exercises.forEach(function (e) { if (e.name) names.add(e.name); }); });
+    DEFAULT_EXERCISES.forEach(function (n) { names.add(n); });
+    $('exercise-names').replaceChildren.apply($('exercise-names'), Array.from(names).map(function (n) { return h('option', { value: n }); }));
+  }
+  function copySets(sets) { return sets.map(function (s) { return { weight: s.weight, reps: s.reps, done: false }; }); }
+
+  function startWorkout(template) {
+    var w = {
+      id: uid(), date: today(), title: template ? template.title : '', note: '', createdAt: Date.now(),
+      exercises: template ? template.exercises.map(function (e) { return { id: uid(), name: e.name, sets: copySets(e.sets) }; }) : []
+    };
+    data.workouts.push(w);
+    save();
+    editingWorkoutId = w.id;
+    renderWorkout();
+    window.scrollTo(0, 0);
+  }
+  function closeWorkout() {
+    var w = data.workouts.find(function (x) { return x.id === editingWorkoutId; });
+    if (w && !w.exercises.length && !w.note.trim() && !w.title.trim()) {
+      data.workouts = data.workouts.filter(function (x) { return x !== w; });
+    }
+    save();
+    editingWorkoutId = null;
+    renderWorkout();
+    window.scrollTo(0, 0);
+  }
+
+  function renderWorkout() {
+    refreshExerciseNames();
+    var root = $('pane-workout');
+    root.replaceChildren();
+    var w = data.workouts.find(function (x) { return x.id === editingWorkoutId; });
+    if (w) root.append(workoutEditor(w));
+    else { editingWorkoutId = null; root.append(workoutHome()); }
+  }
+
+  function workoutHome() {
+    var list = sortedWorkouts();
+    var now = new Date();
+    var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+    var thisWeek = list.filter(function (w) { return w.date >= dateStr(monday); }).length;
+    return h('div', null,
+      h('div', { class: 'card hero' },
+        h('div', null, h('div', { class: 'muted small' }, '本週訓練'), h('div', { class: 'big' }, thisWeek + ' 次')),
+        h('div', { class: 'row gap wrap' },
+          h('button', { type: 'button', class: 'btn primary', onclick: function () { startWorkout(null); } }, '＋ 開始新訓練'),
+          list.length ? h('button', { type: 'button', class: 'btn', onclick: function () { startWorkout(list[0]); } }, '照上次練') : null)),
+      h('h2', { class: 'section-title' }, '訓練紀錄'),
+      list.length
+        ? h('div', { class: 'stack' }, list.map(workoutCard))
+        : h('p', { class: 'empty' }, '還沒有訓練紀錄，開始第一次吧！')
+    );
+  }
+
+  function workoutCard(w) {
+    var v = volume(w);
+    var summary = w.exercises.map(function (e) { return (e.name || '未命名') + ' ' + e.sets.length + '組'; }).join(' · ');
+    return h('button', {
+      type: 'button', class: 'card workout-card',
+      onclick: function () { editingWorkoutId = w.id; renderWorkout(); window.scrollTo(0, 0); }
+    },
+      h('div', { class: 'row between' },
+        h('strong', null, fmtDate(w.date)),
+        v ? h('span', { class: 'badge' }, v + ' kg') : null),
+      w.title.trim() ? h('div', { class: 'card-title' }, w.title) : null,
+      h('div', { class: 'muted small' }, summary || '（沒有動作）'));
+  }
+
+  function workoutEditor(w) {
+    var exList = h('div', { class: 'stack' });
+    function renderExercises() {
+      exList.replaceChildren();
+      w.exercises.forEach(function (ex) { exList.append(exerciseCard(w, ex, renderExercises)); });
+      if (!w.exercises.length) exList.append(h('p', { class: 'empty' }, '在下方輸入動作名稱開始記錄。'));
+    }
+    renderExercises();
+
+    var nameInput = h('input', { class: 'input grow', placeholder: '新增動作，例如：臥推', list: 'exercise-names', enterkeyhint: 'done' });
+    function addExercise() {
+      var name = nameInput.value.trim();
+      if (!name) { nameInput.focus(); return; }
+      var last = lastSetsFor(name, w.id);
+      w.exercises.push({ id: uid(), name: name, sets: last ? copySets(last.sets) : [{ weight: '', reps: '', done: false }] });
+      nameInput.value = '';
+      save();
+      renderExercises();
+      refreshExerciseNames();
+    }
+    nameInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addExercise(); } });
+
+    var restButtons = [60, 90, 120, 180].map(function (sec) {
+      return h('button', {
+        type: 'button', class: 'btn small' + (sec === restSeconds ? ' active' : ''),
+        onclick: function (e) {
+          restButtons.forEach(function (b) { b.classList.remove('active'); });
+          e.currentTarget.classList.add('active');
+          startRest(sec);
+        }
+      }, sec + '秒');
+    });
+
+    return h('div', null,
+      h('div', { class: 'row between' },
+        h('button', { type: 'button', class: 'link', onclick: closeWorkout }, '‹ 訓練列表'),
+        h('span', { class: 'muted small' }, '自動儲存')),
+      h('div', { class: 'row gap' },
+        h('input', { class: 'input', type: 'date', value: w.date, 'aria-label': '訓練日期', onchange: function (e) { w.date = e.target.value || today(); save(); } }),
+        h('input', { class: 'input grow', placeholder: '訓練名稱（例如：胸推日）', value: w.title, oninput: function (e) { w.title = e.target.value; save(); } })),
+      h('div', { class: 'row gap wrap rest-row' },
+        h('span', { class: 'muted small' }, '休息計時（勾選一組會自動開始）'),
+        restButtons),
+      exList,
+      h('div', { class: 'row gap' }, nameInput, h('button', { type: 'button', class: 'btn', onclick: addExercise }, '加入')),
+      h('textarea', { class: 'input', rows: 3, placeholder: '備註：狀態、感受、下次調整…', value: w.note, oninput: function (e) { w.note = e.target.value; save(); } }),
+      h('div', { class: 'row gap wrap' },
+        h('button', { type: 'button', class: 'btn primary grow', onclick: closeWorkout }, '完成'),
+        h('button', { type: 'button', class: 'btn', onclick: function () { shareText(workoutTitle(w), workoutText(w)); } }, '分享 / 匯出'),
+        h('button', { type: 'button', class: 'btn', onclick: function () { startWorkout(w); } }, '以此為範本'),
+        h('button', {
+          type: 'button', class: 'btn danger',
+          onclick: function () {
+            if (!confirm('確定刪除這次訓練？')) return;
+            data.workouts = data.workouts.filter(function (x) { return x !== w; });
+            save();
+            editingWorkoutId = null;
+            renderWorkout();
+          }
+        }, '刪除'))
+    );
+  }
+
+  function exerciseCard(w, ex, rerender) {
+    var last = lastSetsFor(ex.name, w.id);
+    var setsBox = h('div', { class: 'sets' });
+    function renderSets() {
+      setsBox.replaceChildren(h('div', { class: 'set-row head' },
+        h('span', null, '組'), h('span', null, '重量 kg'), h('span', null, '次數'), h('span', null, '完成'), h('span')));
+      ex.sets.forEach(function (s, i) {
+        var row = h('div', { class: 'set-row' + (s.done ? ' done' : '') },
+          h('span', { class: 'set-no' }, String(i + 1)),
+          h('input', { class: 'input num', inputmode: 'decimal', value: s.weight, placeholder: '-', 'aria-label': '第' + (i + 1) + '組重量', oninput: function (e) { s.weight = e.target.value.trim(); save(); } }),
+          h('input', { class: 'input num', inputmode: 'numeric', value: s.reps, placeholder: '-', 'aria-label': '第' + (i + 1) + '組次數', oninput: function (e) { s.reps = e.target.value.trim(); save(); } }),
+          h('input', {
+            type: 'checkbox', class: 'check', checked: s.done, 'aria-label': '第' + (i + 1) + '組完成',
+            onchange: function (e) {
+              s.done = e.target.checked;
+              save();
+              row.classList.toggle('done', s.done);
+              if (s.done) startRest();
+            }
+          }),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': '刪除第' + (i + 1) + '組', onclick: function () { ex.sets.splice(i, 1); save(); renderSets(); } }, '✕'));
+        setsBox.append(row);
       });
-      var label = document.createElement('span');
-      label.className = 'flex-1 text-xs ' + (todo.done ? 'line-through text-slate-400' : 'text-slate-700 font-medium');
-      label.textContent = todo.text;
-      var remove = document.createElement('button');
-      remove.type = 'button'; remove.textContent = '✕';
-      remove.className = 'text-xs text-slate-300 hover:text-rose-500 px-1';
-      remove.setAttribute('aria-label', '刪除目標：' + todo.text);
-      remove.addEventListener('click', function () { saveTodos(getTodos().filter(function (entry) { return entry.id !== todo.id; })); });
-      row.append(checkbox, label, remove);
-      list.appendChild(row);
-    });
-  }
-  function saveTodos(todos) { localStorage.setItem(TODO_STORAGE_KEY, JSON.stringify(todos)); renderTodos(); }
-  function addTodo() {
-    var input = document.getElementById('todo-input');
-    var text = input.value.trim();
-    if (!text) return;
-    var todos = getTodos();
-    if (todos.length >= 3) { alert('今天先聚焦在 1~3 個目標。'); return; }
-    todos.push({ id: Date.now(), text: text, done: false });
-    saveTodos(todos); input.value = '';
-  }
-  document.getElementById('add-todo-btn').addEventListener('click', addTodo);
-  document.getElementById('todo-input').addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); addTodo(); } });
+    }
+    renderSets();
 
-  var TAGS_KEY = 'user_custom_tags';
-  var defaultTags = ['吃早餐/用餐', '出門/通勤', '專注工作', '開會', '滑手機/放空', '打爐石', '運動/散步'];
-  function getCustomTags() {
-    try { return JSON.parse(localStorage.getItem(TAGS_KEY) || 'null') || defaultTags.slice(); }
-    catch (error) { return defaultTags.slice(); }
+    return h('div', { class: 'card' },
+      h('div', { class: 'row between' },
+        h('strong', null, ex.name || '未命名動作'),
+        h('button', {
+          type: 'button', class: 'link danger-text',
+          onclick: function () {
+            if (!confirm('移除「' + ex.name + '」？')) return;
+            w.exercises = w.exercises.filter(function (x) { return x !== ex; });
+            save();
+            rerender();
+          }
+        }, '移除')),
+      last ? h('p', { class: 'muted small last' }, '上次（' + last.date.slice(5) + '）：' + last.sets.map(fmtSet).join('、')) : null,
+      setsBox,
+      h('button', {
+        type: 'button', class: 'btn small add-set',
+        onclick: function () {
+          var prev = ex.sets[ex.sets.length - 1];
+          ex.sets.push({ weight: prev ? prev.weight : '', reps: prev ? prev.reps : '', done: false });
+          save();
+          renderSets();
+        }
+      }, '＋ 一組'));
   }
-  function renderTags() {
-    var container = document.getElementById('tag-container');
-    container.replaceChildren();
-    getCustomTags().forEach(function (tag, index) {
-      var chip = document.createElement('span');
-      chip.className = 'inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-600 text-[11px] pl-2.5 pr-1 py-1';
-      var choose = document.createElement('button');
-      choose.type = 'button'; choose.textContent = tag; choose.className = 'hover:text-slate-900';
-      choose.addEventListener('click', function () { document.getElementById('action-input').value = tag; });
-      var remove = document.createElement('button');
-      remove.type = 'button'; remove.textContent = '×'; remove.className = 'text-slate-400 hover:text-rose-500 px-1';
-      remove.setAttribute('aria-label', '刪除標籤：' + tag);
-      remove.addEventListener('click', function () { var tags = getCustomTags(); tags.splice(index, 1); localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); renderTags(); });
-      chip.append(choose, remove); container.appendChild(chip);
-    });
-  }
-  function addTag() {
-    var input = document.getElementById('new-tag-input'); var value = input.value.trim();
-    if (!value) return;
-    var tags = getCustomTags();
-    if (tags.indexOf(value) === -1) { tags.push(value); localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); renderTags(); }
-    input.value = '';
-  }
-  document.getElementById('add-tag-btn').addEventListener('click', addTag);
-  document.getElementById('new-tag-input').addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); addTag(); } });
-  renderTags();
 
-  var STORAGE_KEY = 'simple_logs_' + todayStr;
-  function getLogs() {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); }
-    catch (error) { return []; }
+  // ---------- 目標 ----------
+  var editingGoalId = null;
+  function byDue(a, b) { return (a.due || '9999').localeCompare(b.due || '9999') || a.createdAt - b.createdAt; }
+  function daysLeft(due) {
+    var now = new Date();
+    return Math.round((parseDate(due) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
   }
-  function saveLogs(logs) {
-    logs.sort(function (a, b) { return allSlots.indexOf(a.slot) - allSlots.indexOf(b.slot); });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
-    renderLogs(); renderGrid();
+  function dueBadge(g) {
+    if (!g.due) return null;
+    if (g.done) return h('span', { class: 'badge muted-badge' }, g.due);
+    var n = daysLeft(g.due);
+    var text = n > 0 ? '剩 ' + n + ' 天' : n === 0 ? '今天截止' : '過期 ' + (-n) + ' 天';
+    return h('span', { class: 'badge' + (n < 0 ? ' warn' : ''), title: '截止 ' + g.due }, text);
   }
-  function saveLog(slot, action) {
-    var logs = getLogs();
-    var found = logs.find(function (log) { return log.slot === slot; });
-    if (found) found.action = action; else logs.push({ slot: slot, action: action });
-    saveLogs(logs);
+
+  function renderGoals() {
+    var root = $('pane-goals');
+    root.replaceChildren();
+    var editing = data.goals.find(function (g) { return g.id === editingGoalId; });
+    var textInput = h('input', { class: 'input', placeholder: '短期目標，例如：一個月內臥推 80kg', enterkeyhint: 'done', value: editing ? editing.text : '' });
+    var dueInput = h('input', { class: 'input grow', type: 'date', 'aria-label': '截止日', value: editing ? editing.due : '' });
+    function submit() {
+      var text = textInput.value.trim();
+      if (!text) { textInput.focus(); return; }
+      if (editing) { editing.text = text; editing.due = dueInput.value; }
+      else data.goals.push({ id: uid(), text: text, due: dueInput.value, done: false, doneAt: null, createdAt: Date.now() });
+      editingGoalId = null;
+      save();
+      renderGoals();
+    }
+    textInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+
+    var active = data.goals.filter(function (g) { return !g.done; }).sort(byDue);
+    var done = data.goals.filter(function (g) { return g.done; }).sort(function (a, b) { return (b.doneAt || 0) - (a.doneAt || 0); });
+
+    append(root, [
+      h('div', { class: 'card stack' },
+        textInput,
+        h('div', { class: 'row gap' }, h('span', { class: 'muted small' }, '截止日'), dueInput),
+        h('div', { class: 'row gap' },
+          h('button', { type: 'button', class: 'btn primary grow', onclick: submit }, editing ? '儲存修改' : '新增目標'),
+          editing ? h('button', { type: 'button', class: 'btn', onclick: function () { editingGoalId = null; renderGoals(); } }, '取消') : null)),
+      h('h2', { class: 'section-title' }, '進行中 · ' + active.length),
+      active.length ? h('div', { class: 'stack' }, active.map(goalRow)) : h('p', { class: 'empty' }, '設定幾個這陣子想達成的目標吧。'),
+      done.length ? h('details', { class: 'done-list' }, h('summary', null, '已完成 · ' + done.length), h('div', { class: 'stack' }, done.map(goalRow))) : null
+    ]);
   }
-  var logList = document.getElementById('log-list');
-  function getSlotStart(slot) { return slot.slice(0, 5); }
-  function getSlotEnd(slot) { return slot.slice(8); }
-  function groupAdjacentLogs(logs) {
-    var ordered = logs.slice().sort(function (a, b) { return allSlots.indexOf(a.slot) - allSlots.indexOf(b.slot); });
-    var groups = [];
-    ordered.forEach(function (log) {
-      var index = allSlots.indexOf(log.slot);
-      var previous = groups[groups.length - 1];
-      if (previous && previous.action === log.action && allSlots.indexOf(previous.slots[previous.slots.length - 1]) + 1 === index) {
-        previous.slots.push(log.slot);
-        previous.end = getSlotEnd(log.slot);
+  function goalRow(g) {
+    return h('div', { class: 'item' + (g.done ? ' done' : '') },
+      h('input', {
+        type: 'checkbox', class: 'check', checked: g.done, 'aria-label': '完成：' + g.text,
+        onchange: function (e) {
+          g.done = e.target.checked;
+          g.doneAt = g.done ? Date.now() : null;
+          save();
+          if (g.done) toast('🎉 達成目標！');
+          renderGoals();
+        }
+      }),
+      h('button', { type: 'button', class: 'item-text', title: '點一下編輯', onclick: function () { editingGoalId = g.id; renderGoals(); window.scrollTo(0, 0); } }, g.text),
+      dueBadge(g),
+      h('button', {
+        type: 'button', class: 'icon-btn', 'aria-label': '刪除目標：' + g.text,
+        onclick: function () {
+          if (!confirm('刪除「' + g.text + '」？')) return;
+          data.goals = data.goals.filter(function (x) { return x !== g; });
+          save();
+          renderGoals();
+        }
+      }, '✕'));
+  }
+
+  // ---------- 日記 ----------
+  var editingEntryId = null;
+  var journalQuery = '';
+  function sortedJournal() {
+    return data.journal.slice().sort(function (a, b) { return b.date.localeCompare(a.date) || b.createdAt - a.createdAt; });
+  }
+
+  function renderJournal() {
+    var root = $('pane-journal');
+    root.replaceChildren();
+    var entry = data.journal.find(function (e) { return e.id === editingEntryId; });
+    var dateInput = h('input', { class: 'input', type: 'date', 'aria-label': '日期', value: entry ? entry.date : today() });
+    var body = h('textarea', {
+      class: 'input journal-input', rows: 7, placeholder: '今天過得如何？想記下什麼？',
+      value: entry ? entry.text : (localStorage.getItem(DRAFT_KEY) || ''),
+      oninput: function (e) { if (!entry) localStorage.setItem(DRAFT_KEY, e.target.value); }
+    });
+    function submit() {
+      var text = body.value.trim();
+      if (!text) { body.focus(); return; }
+      if (entry) {
+        entry.text = text;
+        entry.date = dateInput.value || today();
+        entry.updatedAt = Date.now();
       } else {
-        groups.push({ action: log.action, slots: [log.slot], start: getSlotStart(log.slot), end: getSlotEnd(log.slot) });
+        data.journal.push({ id: uid(), date: dateInput.value || today(), text: text, createdAt: Date.now(), updatedAt: Date.now() });
+        localStorage.removeItem(DRAFT_KEY);
       }
-    });
-    return groups.reverse();
-  }
-  function renderLogs() {
-    var groups = groupAdjacentLogs(getLogs());
-    logList.replaceChildren();
-    if (!groups.length) { logList.textContent = '今天還沒有紀錄'; logList.className = 'space-y-2 max-h-80 overflow-y-auto pr-1 text-xs text-slate-400 py-2'; return; }
-    logList.className = 'space-y-2 max-h-80 overflow-y-auto pr-1';
-    groups.forEach(function (group) {
-      var row = document.createElement('div');
-      row.className = 'flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-4';
-      var slot = document.createElement('span'); slot.className = 'text-base font-mono font-bold text-slate-500 whitespace-nowrap'; slot.textContent = group.start + ' - ' + group.end;
-      var action = document.createElement('span'); action.className = 'flex-1 min-w-0 text-base text-slate-900 break-words'; action.textContent = group.action;
-      var edit = document.createElement('button'); edit.type = 'button'; edit.textContent = '修改'; edit.className = 'text-sm text-indigo-500 hover:text-indigo-700';
-      edit.addEventListener('click', function () {
-        var updatedAction = prompt('修改 ' + group.start + ' - ' + group.end + ' 這段足跡：', group.action);
-        if (updatedAction === null || !updatedAction.trim()) return;
-        var logs = getLogs();
-        group.slots.forEach(function (slotName) {
-          var item = logs.find(function (entry) { return entry.slot === slotName; });
-          if (item) item.action = updatedAction.trim();
-        });
-        saveLogs(logs);
-      });
-      var remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '✕'; remove.className = 'text-2xl leading-none text-slate-300 hover:text-rose-500 px-1';
-      remove.setAttribute('aria-label', '刪除 ' + group.start + ' - ' + group.end + ' 這段紀錄');
-      remove.addEventListener('click', function () {
-        if (!confirm('確定要刪除 ' + group.start + ' - ' + group.end + ' 這段足跡嗎？')) return;
-        var slotsToRemove = new Set(group.slots);
-        saveLogs(getLogs().filter(function (item) { return !slotsToRemove.has(item.slot); }));
-      });
-      row.append(slot, action, edit, remove); logList.appendChild(row);
-    });
-  }
-
-  var gridContainer = document.getElementById('grid-container');
-  var selectedSlots = new Set();
-  var batchMode = false;
-  var isDraggingSelection = false;
-  var dragSelectionValue = true;
-  var visitedDuringDrag = new Set();
-  var batchTools = document.getElementById('batch-tools');
-  var batchModeButton = document.getElementById('batch-mode-btn');
-  var batchCount = document.getElementById('selected-count');
-  function refreshBatchControls() {
-    batchTools.classList.toggle('hidden', !batchMode);
-    batchModeButton.textContent = batchMode ? '結束選取' : '開始選取';
-    document.getElementById('batch-help').textContent = batchMode
-      ? '按住方格拖曳即可連續選取；已記錄的格子也可以覆寫'
-      : '選取多個格子後，統一填寫活動';
-    batchCount.textContent = '已選 ' + selectedSlots.size + ' 格';
-  }
-  batchModeButton.addEventListener('click', function () {
-    batchMode = !batchMode;
-    if (!batchMode) selectedSlots.clear();
-    refreshBatchControls();
-    renderGrid();
-  });
-  document.getElementById('clear-selection-btn').addEventListener('click', function () {
-    selectedSlots.clear(); refreshBatchControls(); renderGrid();
-  });
-  document.getElementById('apply-batch-btn').addEventListener('click', function () {
-    var action = document.getElementById('batch-action-input').value.trim();
-    if (!selectedSlots.size) { alert('請先選取至少一個時段。'); return; }
-    if (!action) { alert('請先輸入要填入的活動。'); document.getElementById('batch-action-input').focus(); return; }
-    var logs = getLogs();
-    selectedSlots.forEach(function (slot) {
-      var existing = logs.find(function (log) { return log.slot === slot; });
-      if (existing) existing.action = action;
-      else logs.push({ slot: slot, action: action });
-    });
-    var count = selectedSlots.size;
-    saveLogs(logs);
-    selectedSlots.clear();
-    document.getElementById('batch-action-input').value = '';
-    batchMode = false;
-    refreshBatchControls();
-    renderGrid();
-    alert('已將「' + action + '」填入 ' + count + ' 個時段。');
-  });
-  function renderGrid() {
-    var logs = getLogs(); var logMap = new Map(logs.map(function (log) { return [log.slot, log.action]; }));
-    document.getElementById('grid-stats').textContent = logs.length + '/48 格 (' + Math.round(logs.length / 48 * 100) + '%)';
-    gridContainer.replaceChildren();
-    allSlots.forEach(function (slot) {
-      var action = logMap.get(slot); var current = slot === getCurrentTimeSlot();
-      var button = document.createElement('button'); button.type = 'button';
-      var isSelected = selectedSlots.has(slot);
-      button.className = 'aspect-square rounded-md text-[9px] font-mono transition ' + (batchMode ? 'touch-none select-none cursor-crosshair' : 'cursor-pointer') + (action ? ' bg-emerald-500 text-white font-semibold hover:bg-emerald-600' : ' bg-white text-slate-400 border border-slate-200 hover:border-slate-400') + (current ? ' ring-2 ring-indigo-500 ring-offset-1 font-bold' : '') + (isSelected ? ' outline outline-2 outline-amber-400 outline-offset-1 scale-105' : '');
-      button.textContent = slot.slice(0, 5);
-      button.title = slot + (action ? '：' + action : '（未記錄）');
-      button.setAttribute('aria-label', button.title);
-      button.dataset.slot = slot;
-      button.addEventListener('pointerdown', function (event) {
-        if (!batchMode) return;
-        event.preventDefault();
-        isDraggingSelection = true;
-        dragSelectionValue = !selectedSlots.has(slot);
-        visitedDuringDrag.clear();
-        selectSlotWhileDragging(slot);
-        button.setPointerCapture(event.pointerId);
-      });
-      button.addEventListener('pointerenter', function () {
-        if (batchMode && isDraggingSelection) selectSlotWhileDragging(slot);
-      });
-      button.addEventListener('pointermove', function (event) {
-        if (!batchMode || !isDraggingSelection) return;
-        var target = document.elementFromPoint(event.clientX, event.clientY);
-        var targetButton = target && target.closest('#grid-container [data-slot]');
-        if (targetButton) selectSlotWhileDragging(targetButton.dataset.slot);
-      });
-      button.addEventListener('click', function () {
-        if (!batchMode) window.clickGridSlot(slot, action || '');
-      });
-      gridContainer.appendChild(button);
-    });
-  }
-  function selectSlotWhileDragging(slot) {
-    if (visitedDuringDrag.has(slot)) return;
-    visitedDuringDrag.add(slot);
-    if (dragSelectionValue) selectedSlots.add(slot);
-    else selectedSlots.delete(slot);
-    refreshBatchControls();
-    var cell = gridContainer.querySelector('[data-slot="' + slot + '"]');
-    if (cell) {
-      cell.classList.toggle('outline', selectedSlots.has(slot));
-      cell.classList.toggle('outline-2', selectedSlots.has(slot));
-      cell.classList.toggle('outline-offset-1', selectedSlots.has(slot));
-      cell.classList.toggle('scale-105', selectedSlots.has(slot));
-      cell.classList.toggle('outline-amber-400', selectedSlots.has(slot));
+      editingEntryId = null;
+      save();
+      toast('日記已儲存');
+      renderJournal();
     }
-  }
-  function finishDragSelection() {
-    if (!isDraggingSelection) return;
-    isDraggingSelection = false;
-    visitedDuringDrag.clear();
-  }
-  document.addEventListener('pointerup', finishDragSelection);
-  document.addEventListener('pointercancel', finishDragSelection);
-  window.clickGridSlot = function (slot, action) {
-    window.switchTab('log'); selectElem.value = slot; document.getElementById('action-input').value = action; document.getElementById('action-input').focus();
-  };
-  window.editSlot = window.clickGridSlot;
-  window.deleteSlot = function (slot) {
-    if (!confirm('確定要刪除【' + slot + '】這筆紀錄嗎？')) return;
-    saveLogs(getLogs().filter(function (log) { return log.slot !== slot; }));
-  };
 
-  document.getElementById('log-form').addEventListener('submit', function (event) {
-    event.preventDefault(); var input = document.getElementById('action-input'); var action = input.value.trim();
-    if (!action || !selectElem.value) return;
-    saveLog(selectElem.value, action); input.value = '';
-  });
-
-  function csvEscape(value) { return '"' + String(value).replace(/"/g, '""') + '"'; }
-  document.getElementById('export-btn').addEventListener('click', function () {
-    var logs = getLogs(); if (!logs.length) { alert('目前尚無資料可匯出'); return; }
-    var csv = '\uFEFF時段,做了什麼\r\n' + logs.map(function (log) { return csvEscape(log.slot) + ',' + csvEscape(log.action); }).join('\r\n');
-    var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    var link = document.createElement('a'); link.href = url; link.download = '30分足跡_' + todayStr + '.csv'; link.click(); URL.revokeObjectURL(url);
-  });
-  var APP_DATA_KEY_PATTERN = /^(simple_logs_|simple_todos_|user_custom_tags$)/;
-  document.getElementById('backup-export-btn').addEventListener('click', function () {
-    var data = {};
-    for (var i = 0; i < localStorage.length; i++) {
-      var key = localStorage.key(i);
-      if (APP_DATA_KEY_PATTERN.test(key)) data[key] = localStorage.getItem(key);
+    var list = h('div', { class: 'stack' });
+    function renderList() {
+      var q = journalQuery.trim().toLowerCase();
+      var items = sortedJournal().filter(function (e) { return !q || e.text.toLowerCase().indexOf(q) >= 0 || e.date.indexOf(q) >= 0; });
+      list.replaceChildren();
+      if (items.length) items.forEach(function (e) { list.append(entryCard(e)); });
+      else list.append(h('p', { class: 'empty' }, q ? '找不到符合的日記。' : '還沒有日記，寫下第一篇吧。'));
     }
-    var backup = { app: 'Find Your Life', version: 1, exportedAt: new Date().toISOString(), data: data };
-    var url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8;' }));
-    var link = document.createElement('a'); link.href = url; link.download = 'Find-Your-Life-backup_' + todayStr + '.json'; link.click(); URL.revokeObjectURL(url);
-    alert('完整備份已下載。請到 localhost 頁面選「還原備份」載入這個檔案。');
-  });
-  document.getElementById('backup-import-input').addEventListener('change', function (event) {
-    var file = event.target.files[0]; if (!file) return;
+    var search = h('input', {
+      class: 'input', type: 'search', placeholder: '搜尋日記內容或日期…', value: journalQuery,
+      oninput: function (e) { journalQuery = e.target.value; renderList(); }
+    });
+    renderList();
+
+    append(root, [
+      h('div', { class: 'card stack' },
+        h('div', { class: 'row between gap' }, dateInput, entry ? h('span', { class: 'badge' }, '編輯中') : null),
+        body,
+        h('div', { class: 'row gap' },
+          h('button', { type: 'button', class: 'btn primary grow', onclick: submit }, entry ? '儲存修改' : '儲存日記'),
+          entry ? h('button', { type: 'button', class: 'btn', onclick: function () { editingEntryId = null; renderJournal(); } }, '取消') : null)),
+      h('h2', { class: 'section-title' }, '日記 · ' + data.journal.length + ' 篇'),
+      data.journal.length ? search : null,
+      list
+    ]);
+  }
+  function entryCard(e) {
+    return h('div', { class: 'card' },
+      h('div', { class: 'row between' },
+        h('strong', null, fmtDate(e.date)),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'link', onclick: function () { shareText(fmtDate(e.date) + ' 日記', journalText(e)); } }, '分享'),
+          h('button', { type: 'button', class: 'link', onclick: function () { editingEntryId = e.id; renderJournal(); window.scrollTo(0, 0); } }, '編輯'),
+          h('button', {
+            type: 'button', class: 'link danger-text',
+            onclick: function () {
+              if (!confirm('刪除這篇日記？')) return;
+              data.journal = data.journal.filter(function (x) { return x !== e; });
+              save();
+              renderJournal();
+            }
+          }, '刪除'))),
+      h('p', { class: 'journal-body' }, e.text));
+  }
+
+  // ---------- 打卡：月曆 + 年度打卡牆 ----------
+  // 每天的亮度：0 沒打卡、1 淺綠（有打卡）、2 綠（有訓練 / 全力）
+  // 自動判斷：有用 App → 1，有訓練 → 2；手動點過的日子以手動為準
+  var calYear = new Date().getFullYear();
+  var calMonth = new Date().getMonth();
+  var wallYear = new Date().getFullYear();
+  var selectedDay = today();
+  var justLit = '';
+  var LEVEL_NAMES = ['沒打卡', '淺綠燈', '綠燈'];
+
+  function tsDate(ts) { return ts ? dateStr(new Date(ts)) : ''; }
+  function dayActivity(ds) {
+    return {
+      workouts: data.workouts.filter(function (w) { return w.date === ds && w.exercises.length; }).length,
+      journal: data.journal.filter(function (e) { return e.date === ds; }).length,
+      goalsAdded: data.goals.filter(function (g) { return tsDate(g.createdAt) === ds; }).length,
+      goalsDone: data.goals.filter(function (g) { return g.done && tsDate(g.doneAt) === ds; }).length
+    };
+  }
+  function makeLevelFn() {
+    var used = new Set(data.activeDays);
+    var trained = new Set();
+    data.workouts.forEach(function (w) { if (w.exercises.length) trained.add(w.date); });
+    data.journal.forEach(function (e) { used.add(e.date); });
+    data.goals.forEach(function (g) { if (g.createdAt) used.add(tsDate(g.createdAt)); if (g.doneAt) used.add(tsDate(g.doneAt)); });
+    return function (ds) {
+      if (Object.prototype.hasOwnProperty.call(data.checkins, ds)) return data.checkins[ds];
+      return trained.has(ds) ? 2 : used.has(ds) ? 1 : 0;
+    };
+  }
+  function streak(level) {
+    var d = new Date();
+    if (!level(dateStr(d))) d.setDate(d.getDate() - 1); // 今天還沒打卡不算斷
+    var n = 0;
+    while (level(dateStr(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  function toggleDay(ds, level) {
+    var next = (level(ds) + 1) % 3;
+    data.checkins[ds] = next;
+    selectedDay = ds;
+    justLit = next ? ds : '';
+    if (navigator.vibrate) navigator.vibrate(next ? 15 : 5);
+    save();
+    renderData();
+  }
+  function cellClass(base, ds, lv, todayStr) {
+    return base + ' lv' + lv + (ds === todayStr ? ' today' : '') + (ds === selectedDay ? ' selected' : '') + (ds === justLit ? ' pop' : '');
+  }
+
+  function calendarCard(level) {
+    var todayStr = today();
+    var daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    var offset = new Date(calYear, calMonth, 1).getDay();
+    var monthCount = 0;
+    var cells = [];
+    WEEKDAYS.forEach(function (w) { cells.push(h('span', { class: 'cal-head' }, w)); });
+    for (var i = 0; i < offset; i++) cells.push(h('span'));
+    for (var d = 1; d <= daysInMonth; d++) {
+      var ds = calYear + '-' + pad(calMonth + 1) + '-' + pad(d);
+      var lv = level(ds);
+      if (lv) monthCount++;
+      cells.push(h('button', {
+        type: 'button', class: cellClass('cal-day', ds, lv, todayStr), disabled: ds > todayStr,
+        'aria-label': ds + ' ' + LEVEL_NAMES[lv],
+        onclick: (function (day) { return function () { toggleDay(day, level); }; })(ds)
+      }, String(d)));
+    }
+    function shiftMonth(delta) {
+      var t = new Date(calYear, calMonth + delta, 1);
+      calYear = t.getFullYear();
+      calMonth = t.getMonth();
+      justLit = '';
+      renderData();
+    }
+    var isCurrentMonth = calYear === new Date().getFullYear() && calMonth === new Date().getMonth();
+
+    var act = dayActivity(selectedDay);
+    var parts = [LEVEL_NAMES[level(selectedDay)]];
+    if (act.workouts) parts.push('訓練 ' + act.workouts + ' 次');
+    if (act.journal) parts.push('日記 ' + act.journal + ' 篇');
+    if (act.goalsAdded) parts.push('新增目標 ' + act.goalsAdded + ' 個');
+    if (act.goalsDone) parts.push('完成目標 ' + act.goalsDone + ' 個');
+
+    return h('div', { class: 'card cal' },
+      h('div', { class: 'row between' },
+        h('strong', null, '我的打卡月曆'),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '上個月', onclick: function () { shiftMonth(-1); } }, '‹'),
+          h('span', { class: 'cal-title' }, calYear + ' 年 ' + (calMonth + 1) + ' 月'),
+          h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '下個月', disabled: isCurrentMonth, onclick: function () { shiftMonth(1); } }, '›'))),
+      h('p', { class: 'muted small' }, '點一下亮燈：淺綠 → 綠 → 關'),
+      h('div', { class: 'cal-grid' }, cells),
+      h('div', { class: 'row between cal-foot' },
+        h('span', null, '本月 ', h('b', null, String(monthCount)), ' 天'),
+        h('span', null, '連續 ', h('b', null, String(streak(level))), ' 天 🔥')),
+      h('p', { class: 'muted small cal-detail' }, selectedDay.slice(5).replace('-', '/') + '：' + parts.join(' · ')));
+  }
+
+  function wallCard(level) {
+    var todayStr = today();
+    var start = new Date(wallYear, 0, 1);
+    var total = Math.round((new Date(wallYear + 1, 0, 1) - start) / 864e5);
+    var lit = 0, green = 0, passed = 0;
+    var cells = [];
+    for (var i = 0; i < total; i++) {
+      var ds = dateStr(new Date(wallYear, 0, 1 + i));
+      var lv = level(ds);
+      if (lv) lit++;
+      if (lv === 2) green++;
+      if (ds <= todayStr) passed++;
+      var isMonthStart = ds.slice(8) === '01';
+      cells.push(h('button', {
+        type: 'button', class: cellClass('wall-cell', ds, lv, todayStr) + (isMonthStart ? ' month-start' : ''),
+        disabled: ds > todayStr, title: ds + ' ' + LEVEL_NAMES[lv], 'aria-label': ds + ' ' + LEVEL_NAMES[lv],
+        onclick: (function (day) { return function () { toggleDay(day, level); }; })(ds)
+      }));
+    }
+    var pct = total ? Math.round(lit / total * 100) : 0;
+    var thisYear = new Date().getFullYear();
+    return h('div', { class: 'card wall' },
+      h('div', { class: 'row between' },
+        h('strong', null, '年度打卡牆'),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '上一年', onclick: function () { wallYear--; justLit = ''; renderData(); } }, '‹'),
+          h('span', { class: 'cal-title' }, wallYear + ' 年'),
+          h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '下一年', disabled: wallYear >= thisYear, onclick: function () { wallYear++; justLit = ''; renderData(); } }, '›'))),
+      h('div', { class: 'wall-progress' }, h('div', { class: 'wall-bar', style: 'width:' + pct + '%' })),
+      h('div', { class: 'row between small muted' },
+        h('span', null, '已點亮 ', h('b', { class: 'wall-num' }, String(lit)), ' / ' + total + ' 格'),
+        h('span', null, pct + '%')),
+      h('div', { class: 'wall-grid' }, cells),
+      h('div', { class: 'row gap wrap legend' },
+        h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv0' }), '沒打卡'),
+        h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv1' }), '淺綠：有打卡'),
+        h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv2' }), '綠：有訓練 / 全力')),
+      h('p', { class: 'muted small' }, wallYear === thisYear
+        ? '今年已過 ' + passed + ' 天，點亮了 ' + lit + ' 天，其中 ' + green + ' 天是綠燈。'
+        : wallYear + ' 年點亮了 ' + lit + ' 天，其中 ' + green + ' 天是綠燈。'));
+  }
+
+  // ---------- 匯出與備份 ----------
+  function renderData() {
+    var root = $('pane-data');
+    root.replaceChildren();
+    var scope = h('select', { class: 'input', 'aria-label': '匯出範圍' },
+      h('option', { value: 'all' }, '全部'),
+      h('option', { value: 'workouts' }, '只有訓練紀錄'),
+      h('option', { value: 'goals' }, '只有目標'),
+      h('option', { value: 'journal' }, '只有日記'));
+    var fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: function (e) { restoreBackup(e.target); } });
+    function stat(n, label) { return h('div', { class: 'stat' }, h('b', null, String(n)), h('span', { class: 'muted small' }, label)); }
+
+    var level = makeLevelFn();
+    append(root, [
+      calendarCard(level),
+      wallCard(level),
+      h('div', { class: 'card stat-grid' },
+        stat(data.workouts.length, '次訓練'),
+        stat(data.goals.filter(function (g) { return !g.done; }).length, '個進行中目標'),
+        stat(data.journal.length, '篇日記')),
+      h('h2', { class: 'section-title' }, '分享到筆記'),
+      h('div', { class: 'card stack' },
+        h('p', { class: 'muted small' }, '手機上會開啟分享選單，選 Samsung Notes 即可；電腦上會複製到剪貼簿。單次訓練和日記也能各自分享。'),
+        scope,
+        h('div', { class: 'row gap' },
+          h('button', { type: 'button', class: 'btn primary grow', onclick: function () { shareText('Find Your Life', buildText(scope.value)); } }, '分享 / 複製'))),
+      h('h2', { class: 'section-title' }, '備份與還原'),
+      h('div', { class: 'card stack' },
+        h('p', { class: 'muted small' }, '資料只存在這台裝置的瀏覽器裡，換手機或清除瀏覽器資料前請先備份。'),
+        h('div', { class: 'row gap' },
+          h('button', { type: 'button', class: 'btn grow', onclick: backup }, '下載備份'),
+          h('button', { type: 'button', class: 'btn grow', onclick: function () { fileInput.click(); } }, '從備份還原')),
+        fileInput)
+    ]);
+  }
+  function backup() {
+    var payload = { app: 'Find Your Life', version: 2, exportedAt: new Date().toISOString(), data: data };
+    download('Find-Your-Life-backup_' + today() + '.json', JSON.stringify(payload, null, 2), 'application/json');
+  }
+  function restoreBackup(input) {
+    var file = input.files[0];
+    if (!file) return;
     var reader = new FileReader();
     reader.onload = function () {
       try {
-        var backup = JSON.parse(String(reader.result || ''));
-        if (!backup || backup.app !== 'Find Your Life' || backup.version !== 1 || !backup.data || typeof backup.data !== 'object') {
-          throw new Error('格式不符');
-        }
-        var restored = 0;
-        Object.keys(backup.data).forEach(function (key) {
-          if (!APP_DATA_KEY_PATTERN.test(key) || typeof backup.data[key] !== 'string') return;
-          var incoming = backup.data[key];
-          var existing = localStorage.getItem(key);
-          if (existing && (key.indexOf('simple_logs_') === 0 || key.indexOf('simple_todos_') === 0 || key === 'user_custom_tags')) {
-            try {
-              var importedItems = JSON.parse(incoming);
-              var existingItems = JSON.parse(existing);
-              if (key.indexOf('simple_logs_') === 0) {
-                existingItems.forEach(function (item) {
-                  var found = importedItems.find(function (entry) { return entry.slot === item.slot; });
-                  if (found) found.action = item.action; else importedItems.push(item);
-                });
-              } else if (key.indexOf('simple_todos_') === 0) {
-                existingItems.forEach(function (item) {
-                  var found = importedItems.find(function (entry) { return entry.id === item.id; });
-                  if (found) Object.assign(found, item); else importedItems.push(item);
-                });
-              } else {
-                importedItems = Array.from(new Set(importedItems.concat(existingItems)));
-              }
-              incoming = JSON.stringify(importedItems);
-            } catch (mergeError) {
-              // Keep the existing value if a particular saved item cannot be merged.
-              return;
-            }
-          }
-          localStorage.setItem(key, incoming);
-          restored++;
+        var b = JSON.parse(String(reader.result || ''));
+        if (!b || b.app !== 'Find Your Life' || b.version !== 2 || !b.data) throw new Error('bad format');
+        var incoming = normalize(b.data);
+        var added = 0;
+        ['workouts', 'goals', 'journal'].forEach(function (k) {
+          var map = new Map(data[k].map(function (x) { return [x.id, x]; }));
+          incoming[k].forEach(function (x) { if (!map.has(x.id)) added++; map.set(x.id, x); });
+          data[k] = Array.from(map.values());
         });
-        alert('備份還原完成，共匯入 ' + restored + ' 項資料。頁面即將重新整理。');
-        location.reload();
-      } catch (error) {
-        alert('無法還原這個備份檔，請確認它是由本工具匯出的 JSON 備份。');
+        data.activeDays = Array.from(new Set(data.activeDays.concat(incoming.activeDays)));
+        Object.assign(data.checkins, incoming.checkins);
+        save();
+        toast('還原完成，新增 ' + added + ' 筆資料');
+        renderData();
+      } catch (e) {
+        alert('無法還原：請確認是本 App 匯出的備份檔。');
       }
-      event.target.value = '';
+      input.value = '';
     };
-    reader.onerror = function () { alert('讀取備份檔失敗。'); event.target.value = ''; };
+    reader.onerror = function () { alert('讀取檔案失敗。'); input.value = ''; };
     reader.readAsText(file, 'UTF-8');
-  });
-  function parseCsv(text) {
-    var rows = [], row = [], field = '', quoted = false;
-    for (var i = 0; i < text.length; i++) {
-      var char = text[i];
-      if (quoted) {
-        if (char === '"' && text[i + 1] === '"') { field += '"'; i++; }
-        else if (char === '"') quoted = false;
-        else field += char;
-      } else if (char === '"') quoted = true;
-      else if (char === ',') { row.push(field); field = ''; }
-      else if (char === '\n') { row.push(field.replace(/\r$/, '')); rows.push(row); row = []; field = ''; }
-      else field += char;
-    }
-    if (field || row.length) { row.push(field.replace(/\r$/, '')); rows.push(row); }
-    return rows;
   }
-  document.getElementById('import-input').addEventListener('change', function (event) {
-    var file = event.target.files[0]; if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function () {
-      var rows = parseCsv(String(reader.result || '').replace(/^\uFEFF/, '')); var logs = getLogs(); var changed = 0;
-      rows.slice(1).forEach(function (row) {
-        var slot = (row[0] || '').trim(); var action = (row.slice(1).join(',') || '').trim();
-        if (allSlots.indexOf(slot) < 0 || !action) return;
-        var existing = logs.find(function (log) { return log.slot === slot; });
-        if (existing) existing.action = action; else logs.push({ slot: slot, action: action });
-        changed++;
-      });
-      saveLogs(logs); alert('成功匯入 ' + changed + ' 筆紀錄！'); event.target.value = '';
-    };
-    reader.onerror = function () { alert('讀取檔案失敗，請確認 CSV 檔案格式。'); event.target.value = ''; };
-    reader.readAsText(file, 'UTF-8');
+
+  // ---------- 分頁 ----------
+  var panes = { workout: renderWorkout, goals: renderGoals, journal: renderJournal, data: renderData };
+  var currentTab = localStorage.getItem(TAB_KEY);
+  if (!panes[currentTab]) currentTab = 'workout';
+  var renderedDay = today();
+
+  function renderHeader() {
+    $('today-label').textContent = new Date().toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+  }
+  function switchTab(tab) {
+    currentTab = tab;
+    localStorage.setItem(TAB_KEY, tab);
+    Object.keys(panes).forEach(function (k) { $('pane-' + k).hidden = k !== tab; });
+    document.querySelectorAll('.tabbar button').forEach(function (b) {
+      b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false');
+    });
+    renderHeader();
+    panes[tab]();
+    window.scrollTo(0, 0);
+  }
+  document.querySelectorAll('.tabbar button').forEach(function (b) {
+    b.addEventListener('click', function () { switchTab(b.dataset.tab); });
+  });
+  // App 長時間開著跨過午夜時，回到前景就更新日期
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    renderHeader();
+    if (renderedDay !== today()) { renderedDay = today(); panes[currentTab](); }
+    if (restTimer) tickRest();
   });
 
-  var notifyBtn = document.getElementById('notify-btn');
-  var NOTIFY_ENABLED_KEY = 'simple_sound_reminders_enabled';
-  var reminderAudioContext = null;
-  function playReminderSound() {
-    var AudioContextType = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextType) { alert('這個瀏覽器不支援網頁播放提示音。'); return; }
-    try {
-      if (!reminderAudioContext) reminderAudioContext = new AudioContextType();
-      var context = reminderAudioContext;
-      var startTone = function (frequency, startAt) {
-        var oscillator = context.createOscillator();
-        var volume = context.createGain();
-        oscillator.type = 'sine';
-        oscillator.frequency.value = frequency;
-        volume.gain.setValueAtTime(0.0001, startAt);
-        volume.gain.exponentialRampToValueAtTime(0.22, startAt + 0.03);
-        volume.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.28);
-        oscillator.connect(volume);
-        volume.connect(context.destination);
-        oscillator.start(startAt);
-        oscillator.stop(startAt + 0.3);
-      };
-      var playTones = function () {
-        var start = context.currentTime + 0.02;
-        startTone(880, start);
-        startTone(660, start + 0.34);
-        startTone(880, start + 0.68);
-      };
-      if (context.state === 'suspended') context.resume().then(playTones);
-      else playTones();
-    } catch (error) {
-      alert('無法播放提示音，請確認瀏覽器沒有靜音。');
-    }
-  }
-  function isReminderEnabled() {
-    return localStorage.getItem(NOTIFY_ENABLED_KEY) === 'true';
-  }
-  function updateNotificationButton() {
-    var enabled = isReminderEnabled();
-    notifyBtn.textContent = enabled ? '聲音提醒：已開啟' : '聲音提醒：未開啟';
-    notifyBtn.className = enabled
-      ? 'max-w-[118px] shrink-0 rounded-full bg-emerald-50 px-3 py-2 text-center text-[11px] leading-snug font-medium text-emerald-700 transition'
-      : 'max-w-[118px] shrink-0 rounded-full bg-slate-100 px-3 py-2 text-center text-[11px] leading-snug font-medium text-slate-600 hover:bg-slate-200 transition';
-  }
-  notifyBtn.addEventListener('click', function () {
-    if (isReminderEnabled()) {
-      localStorage.setItem(NOTIFY_ENABLED_KEY, 'false');
-      updateNotificationButton();
-      return;
-    }
-    localStorage.setItem(NOTIFY_ENABLED_KEY, 'true');
-    updateNotificationButton();
-    playReminderSound();
-  });
-  updateNotificationButton();
-  var lastReminderKey = '';
-  setInterval(function () {
-    var now = new Date();
-    if ((now.getMinutes() !== 0 && now.getMinutes() !== 30) || now.getSeconds() !== 0) return;
-    var slot = getCurrentTimeSlot(); var reminderKey = todayStr + '_' + slot;
-    if (lastReminderKey === reminderKey) return;
-    lastReminderKey = reminderKey;
-    if (!getLogs().some(function (log) { return log.slot === slot; }) && isReminderEnabled()) playReminderSound();
-    renderGrid();
-  }, 1000);
+  switchTab(currentTab);
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./service-worker.js').catch(function (error) {
-        console.error('無法啟用離線快取：', error);
-      });
+      navigator.serviceWorker.register('./service-worker.js').catch(function (e) { console.error('無法啟用離線快取：', e); });
     });
   }
-
-  renderTodos(); renderLogs(); renderGrid();
 }());
