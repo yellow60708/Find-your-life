@@ -14,7 +14,8 @@
 - **📓 日記**：依日期寫日記，有草稿自動保存與搜尋。
 - **📅 總覽**
   - 打卡日曆：點一下亮燈（淺綠 → 綠 → 關），有使用 App 自動亮淺綠、有訓練亮綠燈，並顯示連續天數。
-  - 打卡牆：一年一天一格，看著它慢慢被塗滿。
+  - 打卡牆：一天一格，從開始使用的那天（最早 2026 年）起算，看著它慢慢被塗滿。
+  - 成長徽章：累計點亮 1／7／30／100 天，會從發芽長成大樹。
   - 分享到筆記：把訓練、目標、日記轉成純文字，分享或複製後貼到 Samsung Notes 等筆記 App。
   - 備份與還原：下載 JSON 備份檔，換手機時可以還原（會合併，不會覆蓋掉原有資料）。
 
@@ -31,7 +32,8 @@
 | `app.js` | 全部的程式邏輯（純 JavaScript，無框架） |
 | `style.css` | 手機優先的樣式 |
 | `service-worker.js` | 離線快取 |
-| `manifest.json`、`icon*` | PWA 安裝資訊與圖示 |
+| `manifest.json`、`icon*`、`apple-touch-icon.png` | PWA 安裝資訊與 App 圖示 |
+| `images/` | 插畫（首頁、空白狀態、成長徽章） |
 | `work.bat` | 用 VS Code 開啟此資料夾 |
 
 不需要安裝套件，也沒有建置步驟。
@@ -53,7 +55,9 @@ python -m http.server 8765
 
 **每次改了 `app.js` 或 `style.css`，發佈前要一起改兩個地方的版本號**，否則手機可能抓到新舊混在一起的快取，畫面會跑掉：
 
-1. `index.html` 裡的 `style.css?v=3`、`app.js?v=3` → 改成下一個數字
-2. `service-worker.js` 裡的 `CACHE_NAME = 'find-your-life-v3'` 和 `APP_FILES` 的 `?v=3` → 同一個數字
+1. `index.html` 裡 `style.css?v=N`、`app.js?v=N` 的 N → 改成下一個數字
+2. `service-worker.js` 裡的 `CACHE_NAME = 'find-your-life-vN'` 和 `APP_FILES` 的 `?v=N` → 同一個數字
+
+新增圖片（例如放進 `images/`）時，也要把路徑加進 `service-worker.js` 的 `APP_FILES`，離線才看得到。
 
 如果手機還是顯示舊畫面：到瀏覽器設定清除 `yellow60708.github.io` 的網站資料後重新開啟（會清掉手機上的紀錄，請先備份）。

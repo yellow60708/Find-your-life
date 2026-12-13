@@ -40,6 +40,10 @@
     else el.append(child);
   }
 
+  function emptyArt(src, text) {
+    return h('div', { class: 'empty-art' }, h('img', { src: src, alt: '', width: 150, height: 140, loading: 'lazy' }), h('p', null, text));
+  }
+
   var toastTimer = null;
   function toast(msg) {
     var el = $('toast');
@@ -291,6 +295,9 @@
     var w = data.workouts.find(function (x) { return x.id === editingWorkoutId; });
     if (w && !w.exercises.length && !w.note.trim() && !w.title.trim()) {
       data.workouts = data.workouts.filter(function (x) { return x !== w; });
+    } else if (w && w.exercises.some(function (e) { return e.sets.some(function (st) { return st.done; }); })) {
+      confetti();
+      toast('訓練完成！💪 辛苦了');
     }
     save();
     editingWorkoutId = null;
@@ -563,7 +570,7 @@
         h('div', { class: 'row between' }, h('strong', null, '體重曲線'), h('span', { class: 'muted small' }, pts.length + ' 筆')),
         h('div', { class: 'row gap-xs seg' }, rangeButtons),
         pts.length ? readout : null,
-        pts.length >= 2 ? chartBox : h('p', { class: 'empty' }, pts.length ? '再記錄一天就會出現曲線。' : (list.length ? '這段期間沒有紀錄，換個範圍看看。' : '還沒有體重紀錄，先記下今天的體重吧！'))),
+        pts.length >= 2 ? chartBox : (list.length ? h('p', { class: 'empty' }, pts.length ? '再記錄一天就會出現曲線。' : '這段期間沒有紀錄，換個範圍看看。') : emptyArt('images/empty-weight.webp', '還沒有體重紀錄，先記下今天的體重吧！'))),
       h('details', { class: 'card' },
         h('summary', null, '🎯 設定目標體重'),
         h('div', { class: 'row gap', style: 'margin-top:12px' },
@@ -746,7 +753,7 @@
           h('button', { type: 'button', class: 'btn primary grow', onclick: submit }, editing ? '儲存修改' : '新增目標'),
           editing ? h('button', { type: 'button', class: 'btn', onclick: function () { editingGoalId = null; renderGoals(); } }, '取消') : null)),
       h('h2', { class: 'section-title' }, '進行中 · ' + active.length),
-      active.length ? h('div', { class: 'stack' }, active.map(goalRow)) : h('p', { class: 'empty' }, '設定幾個這陣子想達成的目標吧。'),
+      active.length ? h('div', { class: 'stack' }, active.map(goalRow)) : (done.length ? h('p', { class: 'empty' }, '目標都完成了，再設定下一個吧！') : emptyArt('images/empty-goals.webp', '設定幾個這陣子想達成的目標吧。')),
       done.length ? h('details', { class: 'done-list' }, h('summary', null, '已完成 · ' + done.length), h('div', { class: 'stack' }, done.map(goalRow))) : null
     ]);
   }
@@ -815,7 +822,7 @@
       var items = sortedJournal().filter(function (e) { return !q || e.text.toLowerCase().indexOf(q) >= 0 || e.date.indexOf(q) >= 0; });
       list.replaceChildren();
       if (items.length) items.forEach(function (e) { list.append(entryCard(e)); });
-      else list.append(h('p', { class: 'empty' }, q ? '找不到符合的日記。' : '還沒有日記，寫下第一篇吧。'));
+      else list.append(q ? h('p', { class: 'empty' }, '找不到符合的日記。') : emptyArt('images/empty-journal.webp', '還沒有日記，寫下第一篇吧。'));
     }
     var search = h('input', {
       class: 'input', type: 'search', placeholder: '搜尋日記內容或日期…', value: journalQuery,
@@ -863,6 +870,14 @@
   var selectedDay = today();
   var justLit = '';
   var LEVEL_NAMES = ['沒打卡', '淺綠燈', '綠燈'];
+  var MIN_DATE = '2026-01-01';   // 打卡牆最早只到 2026 年
+  // 成長階段：累計點亮天數達到門檻就長大
+  var GROW = [
+    { at: 1, name: '發芽', img: 'images/grow-1.webp' },
+    { at: 7, name: '幼苗', img: 'images/grow-2.webp' },
+    { at: 30, name: '小樹', img: 'images/grow-3.webp' },
+    { at: 100, name: '大樹', img: 'images/grow-4.webp' }
+  ];
 
   function tsDate(ts) { return ts ? dateStr(new Date(ts)) : ''; }
   function dayActivity(ds) {
@@ -886,6 +901,28 @@
       return trained.has(ds) ? 2 : used.has(ds) ? 1 : 0;
     };
   }
+  // 開始使用的那天：所有紀錄裡最早的日期（最早不早於 2026-01-01）
+  function startDate() {
+    var first = today();
+    function consider(ds) { if (ds && /^\d{4}-\d{2}-\d{2}$/.test(ds) && ds < first) first = ds; }
+    data.activeDays.forEach(consider);
+    data.workouts.forEach(function (w) { if (w.exercises.length) consider(w.date); });
+    data.journal.forEach(function (e) { consider(e.date); });
+    data.weights.forEach(function (x) { consider(x.date); });
+    data.goals.forEach(function (g) { consider(tsDate(g.createdAt)); });
+    Object.keys(data.checkins).forEach(function (k) { if (data.checkins[k]) consider(k); });
+    return first < MIN_DATE ? MIN_DATE : first;
+  }
+  function litTotal(level) {
+    var n = 0, end = today();
+    for (var d = parseDate(startDate()); dateStr(d) <= end; d.setDate(d.getDate() + 1)) if (level(dateStr(d))) n++;
+    return n;
+  }
+  function growStage(n) {
+    var idx = -1;
+    GROW.forEach(function (g, i) { if (n >= g.at) idx = i; });
+    return idx;
+  }
   function streak(level) {
     var d = new Date();
     if (!level(dateStr(d))) d.setDate(d.getDate() - 1); // 今天還沒打卡不算斷
@@ -894,20 +931,28 @@
     return n;
   }
   function toggleDay(ds, level) {
+    var before = growStage(litTotal(level));
     var next = (level(ds) + 1) % 3;
     data.checkins[ds] = next;
+    var after = growStage(litTotal(makeLevelFn()));
+    if (after > before) {
+      confetti();
+      toast('🎉 長成「' + GROW[after].name + '」了！');
+    }
     selectedDay = ds;
     justLit = next ? ds : '';
     if (navigator.vibrate) navigator.vibrate(next ? 15 : 5);
     save();
     renderData();
   }
-  function cellClass(base, ds, lv, todayStr) {
+  function cellClass(base, ds, lv, todayStr, start) {
+    if (start && ds < start) return base + ' pre';
     return base + ' lv' + lv + (ds === todayStr ? ' today' : '') + (ds === selectedDay ? ' selected' : '') + (ds === justLit ? ' pop' : '');
   }
 
   function calendarCard(level) {
     var todayStr = today();
+    var start = startDate();
     var daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
     var offset = new Date(calYear, calMonth, 1).getDay();
     var monthCount = 0;
@@ -916,10 +961,10 @@
     for (var i = 0; i < offset; i++) cells.push(h('span'));
     for (var d = 1; d <= daysInMonth; d++) {
       var ds = calYear + '-' + pad(calMonth + 1) + '-' + pad(d);
-      var lv = level(ds);
+      var lv = ds < start ? 0 : level(ds);
       if (lv) monthCount++;
       cells.push(h('button', {
-        type: 'button', class: cellClass('cal-day', ds, lv, todayStr), disabled: ds > todayStr,
+        type: 'button', class: cellClass('cal-day', ds, lv, todayStr, start), disabled: ds > todayStr || ds < start,
         'aria-label': ds + ' ' + LEVEL_NAMES[lv],
         onclick: (function (day) { return function () { toggleDay(day, level); }; })(ds)
       }, String(d)));
@@ -932,6 +977,7 @@
       renderData();
     }
     var isCurrentMonth = calYear === new Date().getFullYear() && calMonth === new Date().getMonth();
+    var isFirstMonth = calYear + '-' + pad(calMonth + 1) <= start.slice(0, 7);
 
     var act = dayActivity(selectedDay);
     var parts = [LEVEL_NAMES[level(selectedDay)]];
@@ -945,7 +991,7 @@
       h('div', { class: 'row between' },
         h('strong', null, '我的打卡月曆'),
         h('div', { class: 'row' },
-          h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '上個月', onclick: function () { shiftMonth(-1); } }, '‹'),
+          h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '上個月', disabled: isFirstMonth, onclick: function () { shiftMonth(-1); } }, '‹'),
           h('span', { class: 'cal-title' }, calYear + ' 年 ' + (calMonth + 1) + ' 月'),
           h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '下個月', disabled: isCurrentMonth, onclick: function () { shiftMonth(1); } }, '›'))),
       h('p', { class: 'muted small' }, '點一下亮燈：淺綠 → 綠 → 關'),
@@ -956,46 +1002,100 @@
       h('p', { class: 'muted small cal-detail' }, selectedDay.slice(5).replace('-', '/') + '：' + parts.join(' · ')));
   }
 
+  function growCard(level) {
+    var n = litTotal(level);
+    var idx = growStage(n);
+    var nextG = GROW[idx + 1];
+    var cur = idx >= 0 ? GROW[idx] : null;
+    return h('div', { class: 'grow-card' },
+      h('img', { src: (cur || GROW[0]).img, alt: cur ? cur.name : '還沒發芽', class: 'grow-img' + (cur ? '' : ' faded'), width: 72, height: 72 }),
+      h('div', { class: 'grow' },
+        h('div', null, h('strong', null, cur ? cur.name : '種子'), h('span', { class: 'muted small' }, ' · 累計點亮 ' + n + ' 天')),
+        h('div', { class: 'grow-steps' }, GROW.map(function (g, i) {
+          return h('span', { class: 'grow-step' + (i <= idx ? ' on' : '') }, g.at + ' 天');
+        })),
+        h('p', { class: 'muted small' }, nextG
+          ? '再點亮 ' + (nextG.at - n) + ' 天就會長成「' + nextG.name + '」'
+          : '已經長成大樹了，繼續保持！🌳')));
+  }
+
   function wallCard(level) {
     var todayStr = today();
-    var start = new Date(wallYear, 0, 1);
-    var total = Math.round((new Date(wallYear + 1, 0, 1) - start) / 864e5);
+    var start = startDate();
+    var startYear = Number(start.slice(0, 4));
+    if (wallYear < startYear) wallYear = startYear;
+    // 開始那年從開始的那個月 1 號畫起，之前的月份不畫
+    var firstMonth = wallYear === startYear ? Number(start.slice(5, 7)) - 1 : 0;
+    var total = Math.round((new Date(wallYear + 1, 0, 1) - new Date(wallYear, firstMonth, 1)) / 864e5);
     var lit = 0, green = 0, passed = 0;
     var cells = [];
     for (var i = 0; i < total; i++) {
-      var ds = dateStr(new Date(wallYear, 0, 1 + i));
-      var lv = level(ds);
-      if (lv) lit++;
-      if (lv === 2) green++;
-      if (ds <= todayStr) passed++;
+      var ds = dateStr(new Date(wallYear, firstMonth, 1 + i));
+      var counted = ds >= start && ds <= todayStr;   // 開始使用後、今天以前
+      var lv = ds < start ? 0 : level(ds);
+      if (counted) { passed++; if (lv) lit++; if (lv === 2) green++; }
       var isMonthStart = ds.slice(8) === '01';
       cells.push(h('button', {
-        type: 'button', class: cellClass('wall-cell', ds, lv, todayStr) + (isMonthStart ? ' month-start' : ''),
-        disabled: ds > todayStr, title: ds + ' ' + LEVEL_NAMES[lv], 'aria-label': ds + ' ' + LEVEL_NAMES[lv],
+        type: 'button', class: cellClass('wall-cell', ds, lv, todayStr, start) + (isMonthStart ? ' month-start' : ''),
+        disabled: ds > todayStr || ds < start, title: ds + ' ' + LEVEL_NAMES[lv], 'aria-label': ds + ' ' + LEVEL_NAMES[lv],
         onclick: (function (day) { return function () { toggleDay(day, level); }; })(ds)
       }));
     }
-    var pct = total ? Math.round(lit / total * 100) : 0;
+    var pct = passed ? Math.round(lit / passed * 100) : 0;
     var thisYear = new Date().getFullYear();
     return h('div', { class: 'card wall' },
       h('div', { class: 'row between' },
         h('strong', null, '年度打卡牆'),
         h('div', { class: 'row' },
-          h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '上一年', onclick: function () { wallYear--; justLit = ''; renderData(); } }, '‹'),
+          h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '上一年', disabled: wallYear <= startYear, onclick: function () { wallYear--; justLit = ''; renderData(); } }, '‹'),
           h('span', { class: 'cal-title' }, wallYear + ' 年'),
           h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '下一年', disabled: wallYear >= thisYear, onclick: function () { wallYear++; justLit = ''; renderData(); } }, '›'))),
       h('div', { class: 'wall-progress' }, h('div', { class: 'wall-bar', style: 'width:' + pct + '%' })),
       h('div', { class: 'row between small muted' },
-        h('span', null, '已點亮 ', h('b', { class: 'wall-num' }, String(lit)), ' / ' + total + ' 格'),
+        h('span', null, '已點亮 ', h('b', { class: 'wall-num' }, String(lit)), ' / ' + passed + ' 天'),
         h('span', null, pct + '%')),
       h('div', { class: 'wall-grid' }, cells),
       h('div', { class: 'row gap wrap legend' },
+        start.slice(0, 4) === String(wallYear) && start.slice(8) !== '01' ? h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell pre' }), '開始前') : null,
         h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv0' }), '沒打卡'),
         h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv1' }), '淺綠：有打卡'),
         h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv2' }), '綠：有訓練 / 全力')),
-      h('p', { class: 'muted small' }, wallYear === thisYear
-        ? '今年已過 ' + passed + ' 天，點亮了 ' + lit + ' 天，其中 ' + green + ' 天是綠燈。'
-        : wallYear + ' 年點亮了 ' + lit + ' 天，其中 ' + green + ' 天是綠燈。'));
+      h('p', { class: 'muted small' }, (wallYear === startYear ? '從 ' + shortDate(start) + ' 開始的 ' : (wallYear === thisYear ? '今年的 ' : wallYear + ' 年的 ')) +
+        passed + ' 天裡，點亮了 ' + lit + ' 天，其中 ' + green + ' 天是綠燈。'));
+  }
+
+  // ---------- 彩帶 ----------
+  function confetti() {
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var c = h('canvas', { class: 'confetti', 'aria-hidden': 'true' });
+    document.body.append(c);
+    var dpr = window.devicePixelRatio || 1, W = innerWidth, H = innerHeight;
+    c.width = W * dpr; c.height = H * dpr;
+    var ctx = c.getContext('2d');
+    ctx.scale(dpr, dpr);
+    var colors = ['#48725d', '#8fbf9c', '#f2b43c', '#c9e2cf', '#e8956b'];
+    var ps = [];
+    for (var i = 0; i < 90; i++) {
+      ps.push({
+        x: W / 2 + (Math.random() - 0.5) * 60, y: H * 0.35,
+        vx: (Math.random() - 0.5) * 9, vy: -Math.random() * 9 - 4,
+        r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+        w: 6 + Math.random() * 5, h: 3 + Math.random() * 4, color: colors[i % colors.length]
+      });
+    }
+    var t0 = performance.now();
+    (function frame(t) {
+      var life = (t - t0) / 1600;
+      ctx.clearRect(0, 0, W, H);
+      ctx.globalAlpha = Math.max(0, 1 - Math.max(0, life - 0.6) / 0.4);
+      ps.forEach(function (p) {
+        p.vy += 0.25; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+        ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      if (life < 1) requestAnimationFrame(frame); else c.remove();
+    })(t0);
   }
 
   // ---------- 匯出與備份 ----------
@@ -1014,6 +1114,7 @@
     var level = makeLevelFn();
     append(root, [
       calendarCard(level),
+      h('div', { class: 'card' }, growCard(level)),
       wallCard(level),
       h('div', { class: 'card stat-grid' },
         stat(data.workouts.length, '次訓練'),

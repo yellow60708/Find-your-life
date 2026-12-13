@@ -1,15 +1,23 @@
 // 每次改版請一起更新：這裡的 CACHE_NAME，以及 index.html 裡 style.css / app.js 的 ?v= 版本號
-var CACHE_NAME = 'find-your-life-v5';
+var CACHE_NAME = 'find-your-life-v6';
 var APP_FILES = [
   './',
   './index.html',
-  './style.css?v=5',
-  './app.js?v=5',
+  './style.css?v=6',
+  './app.js?v=6',
   './manifest.json',
-  './icon.svg',
   './icon-192.png',
   './icon-512.png',
-  './images/hero.webp'
+  './icon-maskable-512.png',
+  './apple-touch-icon.png',
+  './images/hero.webp',
+  './images/empty-goals.webp',
+  './images/empty-journal.webp',
+  './images/empty-weight.webp',
+  './images/grow-1.webp',
+  './images/grow-2.webp',
+  './images/grow-3.webp',
+  './images/grow-4.webp'
 ];
 
 self.addEventListener('install', function (event) {
