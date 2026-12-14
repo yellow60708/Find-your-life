@@ -22,7 +22,10 @@
 - 整支程式包在一個 IIFE 裡，ES5 寫法。
 - 用 `h(tag, props, ...children)` 建立 DOM，`append()` 會略過 null。
 - `svgEl()` 建立 SVG 元素，用在體重曲線和進度環。
-- 主要區段依序為：小工具、資料、匯出（純文字）、休息計時、訓練、體重、今日、目標、日記、打卡、彩帶、資料保護、匯出與備份、分頁。
+- 主要區段依序為：小工具（含 toast、對話框）、資料、匯出（純文字）、休息計時、訓練、體重、今日、目標、日記、打卡、彩帶、資料保護、安裝、匯出與備份、返回鍵、螢幕常亮、徽章、轉場、捷徑與分享進來、新版本、分頁同步、分頁。
+- 確認、提示一律用 `confirmAsk()`／`notice()`／`sheet()`（`<dialog>`，回傳 Promise），不要再用 `confirm()`、`alert()`。
+- 有「編輯畫面」的分頁，render 函式最後要呼叫 `syncLayer(tab, 是否開著, 關閉函式)`，手機返回鍵才會關閉它而不是跳出 App。
+- 訓練編輯畫面開著時會用 Wake Lock 讓螢幕常亮（`syncWakeLock()`）。
 
 ## 資料（localStorage）
 - **`fyl_data_v2`**：主要資料。**不要改這個 key**；要改格式就寫轉換程式。欄位有：
@@ -40,6 +43,9 @@
   - `fyl_rest_seconds`：組間休息秒數
   - `fyl_journal_draft`：日記草稿
   - `fyl_last_backup`：上次備份時間，超過 14 天會提醒
+  - `fyl_seen_version`：看過哪一版的「新功能」說明
+  - `fyl_wake_lock`：訓練時螢幕常亮，`'0'` 是關閉
+  - `fyl_resume`（sessionStorage）：按「立即更新」重新載入後回到原本畫面
 - 舊版資料（`simple_logs_*` 等）沒有轉換，不要動它。
 
 ## 打卡邏輯
@@ -54,8 +60,11 @@
 1. `index.html` 裡的 `style.css?v=N`、`app.js?v=N`，`N` 加 1。
 2. `service-worker.js` 裡的 `CACHE_NAME = 'find-your-life-vN'` 和 `APP_FILES` 的 `?v=N`，改成同一個數字。
 3. 新增的圖片要加進 `APP_FILES`。
+4. 有新功能就在 `app.js` 的 `WHATS_NEW` 加上這一版的說明（`app.js` 的版本號是從 `?v=N` 自動讀的）。
 
-目前版本是 **v8**。
+Service Worker 不會自動接手：新版本裝好後畫面下方會出現「有新版本・立即更新」。
+
+目前版本是 **v9**。
 
 ## 設計
 - 暖色系，變數都在 `style.css` 的 `:root`：
@@ -75,10 +84,14 @@
 - 測試前先把 `fyl_data_v2` 存進 sessionStorage，測完要還原。
 - 測完把視窗設回 desktop。
 
+## 已經做的平台功能（v9）
+- 主畫面捷徑（`manifest.json` 的 `shortcuts`，網址 `?tab=…&do=start|log|write`）。
+- 分享進 App（`share_target`，網址 `?share_title=…&share_text=…&share_url=…`），可存成日記、待辦或目標。
+- 安裝卡片（`beforeinstallprompt`）、主畫面圖示徽章（今天剩幾個習慣）。
+- 備份用分享選單送出檔案（不支援 `.json` 時改 `.txt`），還原前先顯示內容摘要。
+- 同時開兩個分頁時，用 `storage` 事件同步資料。
+
 ## 討論過、還沒做的點子
-- 訓練中螢幕不休眠（Wake Lock）。
-- 備份改用分享選單，直接存到雲端。
-- 新版本提示。
 - 個人紀錄 🏆 和動作進步曲線。
 - 每週回顧卡片。
 - 把 `app.js` 拆成多個檔案。

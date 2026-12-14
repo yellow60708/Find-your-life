@@ -8,6 +8,26 @@
   var DRAFT_KEY = 'fyl_journal_draft';
   var BACKUP_KEY = 'fyl_last_backup';   // 上次下載備份的時間（毫秒）
   var BACKUP_REMIND_DAYS = 14;
+  var SEEN_KEY = 'fyl_seen_version';      // 看過哪一版的「新功能」說明
+  var WAKE_KEY = 'fyl_wake_lock';         // 訓練時螢幕常亮：'0' = 關閉，其他 = 開啟
+  var RESUME_KEY = 'fyl_resume';          // （sessionStorage）更新版本重新載入後回到原本畫面
+  var DATA_WARN_KB = 3500;                // localStorage 上限約 5MB，超過這個大小就提醒備份
+  // 版本號直接從 <script src="app.js?v=N"> 讀，發佈時不用多改一個地方
+  var APP_VERSION = (function () {
+    var s = document.currentScript && document.currentScript.src;
+    var m = s && s.match(/[?&]v=(\d+)/);
+    return m ? Number(m[1]) : 0;
+  })();
+  var WHATS_NEW = {
+    9: [
+      '訓練時螢幕不會自動關閉（訓練畫面右上角可以關掉）',
+      '手機的返回鍵會關閉編輯畫面，不會直接跳出 App',
+      '長按主畫面的 App 圖示，可以直接開始訓練、記體重、寫日記',
+      '在其他 App 按「分享」選 Find Your Life，可以存成日記、待辦或目標',
+      '備份可以直接分享到 Google 雲端硬碟或 Samsung Cloud',
+      '有新版本時會在下方提示，點一下就更新'
+    ]
+  };
   var WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
   // 習慣卡片的顏色：[底色, 字色]
   var HABIT_COLORS = {
@@ -52,14 +72,76 @@
     return h('div', { class: 'empty-art' }, h('img', { src: src, alt: '', width: 150, height: 140, loading: 'lazy' }), h('p', null, text));
   }
 
+  function isTouch() { return Boolean(window.matchMedia && matchMedia('(pointer: coarse)').matches); }
+  function reducedMotion() { return Boolean(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+
+  // 提示訊息：支援 Popover API 時放在最上層（對話框打開時也看得到），不支援就用 hidden
   var toastTimer = null;
+  var toastEl = $('toast');
+  var popoverOK = typeof toastEl.showPopover === 'function';
+  if (popoverOK) toastEl.hidden = false;   // 交給 popover 屬性控制顯示
   function toast(msg) {
-    var el = $('toast');
-    el.textContent = msg;
-    el.hidden = false;
+    toastEl.textContent = msg;
+    if (popoverOK) {
+      try {
+        // 先收再開，確保疊在最新打開的對話框上面
+        if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+        toastEl.showPopover();
+      } catch (e) { /* 元素暫時不在畫面上時略過 */ }
+    } else {
+      toastEl.hidden = false;
+    }
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.hidden = true; }, 2500);
+    toastTimer = setTimeout(function () {
+      if (popoverOK) { try { toastEl.hidePopover(); } catch (e) { /* 已經關了 */ } }
+      else toastEl.hidden = true;
+    }, 2600);
   }
+
+  // ---------- 對話框（<dialog>，取代 confirm / alert） ----------
+  // sheet({ title, text, body, actions: [{ value, label, cls }] }) → Promise<按下的 value，取消為 ''>
+  var dialogOK = typeof window.HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function';
+  var sheetSeq = 0;
+  function sheet(opts) {
+    var actions = opts.actions || [{ value: 'ok', label: '知道了', cls: 'primary' }];
+    if (!dialogOK) {
+      // 很舊的瀏覽器：退回原生對話框
+      var msg = (opts.title ? opts.title + '\n\n' : '') + (opts.text || '');
+      if (actions.length === 1) { alert(msg); return Promise.resolve(actions[0].value); }
+      var main = actions.filter(function (a) { return a.value; })[0];
+      return Promise.resolve(confirm(msg) ? main.value : '');
+    }
+    return new Promise(function (resolve) {
+      var titleId = 'sheet-title-' + (++sheetSeq);
+      var dlg = h('dialog', { class: 'sheet', 'aria-labelledby': titleId },
+        h('form', { method: 'dialog', class: 'sheet-form' },
+          opts.title ? h('h2', { class: 'sheet-title', id: titleId }, opts.title) : null,
+          opts.text ? h('p', { class: 'sheet-text' }, opts.text) : null,
+          opts.body || null,
+          h('div', { class: 'sheet-actions' + (actions.length > 2 ? ' stacked' : '') },
+            actions.map(function (a) {
+              return h('button', { type: 'submit', class: 'btn ' + (a.cls || ''), value: a.value, autofocus: a.autofocus ? true : null }, a.label);
+            }))));
+      dlg.setAttribute('closedby', 'any');   // 新版 Chrome：點背景、返回鍵都能關
+      // 點到背景（對話框本身沒有 padding，所以 target 是 dialog 就代表點在外面）
+      dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(''); });
+      dlg.addEventListener('close', function () {
+        var v = dlg.returnValue || '';
+        dlg.remove();
+        resolve(v);
+      });
+      document.body.append(dlg);
+      dlg.showModal();
+      if (opts.onOpen) opts.onOpen(dlg);
+    });
+  }
+  function confirmAsk(title, text, okLabel) {
+    return sheet({
+      title: title, text: text,
+      actions: [{ value: '', label: '取消', autofocus: true }, { value: 'ok', label: okLabel || '刪除', cls: 'danger-solid' }]
+    }).then(function (v) { return v === 'ok'; });
+  }
+  function notice(title, text) { return sheet({ title: title, text: text }); }
 
   // ---------- 資料 ----------
   function normalize(d) {
@@ -144,8 +226,9 @@
   function save() {
     if (data.activeDays.indexOf(today()) < 0) data.activeDays.push(today());
     try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); }
-    catch (e) { toast('儲存失敗：瀏覽器空間可能已滿'); }
+    catch (e) { toast('儲存失敗：瀏覽器空間可能已滿，請先備份'); }
     updateBackupDot();
+    updateAppBadge();
   }
 
   // ---------- 匯出（純文字） ----------
@@ -227,8 +310,7 @@
   }
   // 手機上用系統分享（可直接送到備忘錄 / Notion），電腦上複製到剪貼簿
   function shareText(title, text) {
-    var isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    if (navigator.share && isTouch) {
+    if (navigator.share && isTouch()) {
       navigator.share({ title: title, text: text }).catch(function (e) {
         if (!e || e.name !== 'AbortError') copyText(title, text);
       });
@@ -337,7 +419,9 @@
     renderWorkout();
     window.scrollTo(0, 0);
   }
-  function closeWorkout() {
+  // 由畫面上的按鈕或手機返回鍵呼叫，都走同一個收尾流程
+  function closeWorkout() { finishWorkout(); }
+  function finishWorkout() {
     var w = data.workouts.find(function (x) { return x.id === editingWorkoutId; });
     if (w && !w.exercises.length && !w.note.trim() && !w.title.trim()) {
       data.workouts = data.workouts.filter(function (x) { return x !== w; });
@@ -358,6 +442,8 @@
     var w = data.workouts.find(function (x) { return x.id === editingWorkoutId; });
     if (w) root.append(workoutEditor(w));
     else { editingWorkoutId = null; root.append(workoutHome()); }
+    if (currentTab === 'workout') syncLayer('workout', Boolean(w), finishWorkout);
+    syncWakeLock();
   }
 
   function workoutHome() {
@@ -383,7 +469,7 @@
     var v = volume(w);
     var summary = w.exercises.map(function (e) { return (e.name || '未命名') + ' ' + e.sets.length + '組'; }).join(' · ');
     return h('button', {
-      type: 'button', class: 'card workout-card',
+      type: 'button', class: 'card workout-card cv',
       onclick: function () { editingWorkoutId = w.id; renderWorkout(); window.scrollTo(0, 0); }
     },
       h('div', { class: 'row between' },
@@ -429,7 +515,7 @@
     return h('div', null,
       h('div', { class: 'row between' },
         h('button', { type: 'button', class: 'link', onclick: closeWorkout }, '‹ 訓練列表'),
-        h('span', { class: 'muted small' }, '自動儲存')),
+        h('div', { class: 'row gap' }, h('span', { class: 'muted small' }, '自動儲存'), wakeChip())),
       h('div', { class: 'row gap' },
         h('input', { class: 'input', type: 'date', value: w.date, 'aria-label': '訓練日期', onchange: function (e) { w.date = e.target.value || today(); save(); } }),
         h('input', { class: 'input grow', placeholder: '訓練名稱（例如：胸推日）', value: w.title, oninput: function (e) { w.title = e.target.value; save(); } })),
@@ -446,11 +532,14 @@
         h('button', {
           type: 'button', class: 'btn danger',
           onclick: function () {
-            if (!confirm('確定刪除這次訓練？')) return;
-            data.workouts = data.workouts.filter(function (x) { return x !== w; });
-            save();
-            editingWorkoutId = null;
-            renderWorkout();
+            confirmAsk('刪除這次訓練？', workoutTitle(w) + '\n刪除後無法復原。').then(function (ok) {
+              if (!ok) return;
+              data.workouts = data.workouts.filter(function (x) { return x !== w; });
+              save();
+              editingWorkoutId = null;
+              renderWorkout();
+              toast('已刪除訓練');
+            });
           }
         }, '刪除'))
     );
@@ -488,10 +577,12 @@
         h('button', {
           type: 'button', class: 'link danger-text',
           onclick: function () {
-            if (!confirm('移除「' + ex.name + '」？')) return;
-            w.exercises = w.exercises.filter(function (x) { return x !== ex; });
-            save();
-            rerender();
+            confirmAsk('移除「' + (ex.name || '未命名動作') + '」？', ex.sets.length ? '這個動作的 ' + ex.sets.length + ' 組紀錄會一起移除。' : '', '移除').then(function (ok) {
+              if (!ok) return;
+              w.exercises = w.exercises.filter(function (x) { return x !== ex; });
+              save();
+              rerender();
+            });
           }
         }, '移除')),
       last ? h('p', { class: 'muted small last' }, '上次（' + last.date.slice(5) + '）：' + last.sets.map(fmtSet).join('、')) : null,
@@ -737,10 +828,13 @@
         h('button', {
           type: 'button', class: 'icon-btn', 'aria-label': '刪除 ' + x.date + ' 的體重',
           onclick: function () {
-            if (!confirm('刪除 ' + x.date + ' 的體重紀錄？')) return;
-            data.weights = data.weights.filter(function (y) { return y !== x; });
-            save();
-            renderWeight();
+            confirmAsk('刪除這筆體重？', fmtDate(x.date) + '  ' + fmtKg(x.kg) + ' kg').then(function (ok) {
+              if (!ok) return;
+              data.weights = data.weights.filter(function (y) { return y !== x; });
+              if (weightPick === x.date) weightPick = null;
+              save();
+              renderWeight();
+            });
           }
         }, '✕'));
     }
@@ -900,15 +994,17 @@
         h('button', {
           type: 'button', class: 'btn small grow danger-text',
           onclick: function () {
-            if (!confirm('刪除「' + x.name + '」？過去的完成紀錄也會一起刪除。')) return;
-            data.habits = data.habits.filter(function (y) { return y !== x; });
-            Object.keys(data.habitLog).forEach(function (k) {
-              data.habitLog[k] = data.habitLog[k].filter(function (id) { return id !== x.id; });
-              if (!data.habitLog[k].length) delete data.habitLog[k];
+            confirmAsk('刪除「' + x.name + '」？', '過去的完成紀錄也會一起刪除，無法復原。').then(function (ok) {
+              if (!ok) return;
+              data.habits = data.habits.filter(function (y) { return y !== x; });
+              Object.keys(data.habitLog).forEach(function (k) {
+                data.habitLog[k] = data.habitLog[k].filter(function (id) { return id !== x.id; });
+                if (!data.habitLog[k].length) delete data.habitLog[k];
+              });
+              editingHabitId = null;
+              save();
+              renderToday();
             });
-            editingHabitId = null;
-            save();
-            renderToday();
           }
         }, '刪除')));
   }
@@ -983,6 +1079,13 @@
           leftovers.map(function (t) { return todoRow(t, true); })) : null),
       goals
     ]);
+    if (currentTab === 'goals') {
+      syncLayer('goals', Boolean(editingHabitId || editingGoalId), function () {
+        editingHabitId = null;
+        editingGoalId = null;
+        renderToday();
+      });
+    }
   }
 
   // ---------- 目標 ----------
@@ -1049,10 +1152,13 @@
       h('button', {
         type: 'button', class: 'icon-btn', 'aria-label': '刪除目標：' + g.text,
         onclick: function () {
-          if (!confirm('刪除「' + g.text + '」？')) return;
-          data.goals = data.goals.filter(function (x) { return x !== g; });
-          save();
-          renderToday();
+          confirmAsk('刪除這個目標？', g.text).then(function (ok) {
+            if (!ok) return;
+            data.goals = data.goals.filter(function (x) { return x !== g; });
+            if (editingGoalId === g.id) editingGoalId = null;
+            save();
+            renderToday();
+          });
         }
       }, '✕'));
   }
@@ -1116,9 +1222,12 @@
       data.journal.length ? search : null,
       list
     ]);
+    if (currentTab === 'journal') {
+      syncLayer('journal', Boolean(entry), function () { editingEntryId = null; renderJournal(); });
+    }
   }
   function entryCard(e) {
-    return h('div', { class: 'card' },
+    return h('div', { class: 'card cv' },
       h('div', { class: 'row between' },
         h('strong', null, fmtDate(e.date)),
         h('div', { class: 'row' },
@@ -1127,10 +1236,14 @@
           h('button', {
             type: 'button', class: 'link danger-text',
             onclick: function () {
-              if (!confirm('刪除這篇日記？')) return;
-              data.journal = data.journal.filter(function (x) { return x !== e; });
-              save();
-              renderJournal();
+              var preview = e.text.length > 60 ? e.text.slice(0, 60) + '…' : e.text;
+              confirmAsk('刪除 ' + fmtDate(e.date) + ' 的日記？', preview).then(function (ok) {
+                if (!ok) return;
+                data.journal = data.journal.filter(function (x) { return x !== e; });
+                if (editingEntryId === e.id) editingEntryId = null;
+                save();
+                renderJournal();
+              });
             }
           }, '刪除'))),
       h('p', { class: 'journal-body' }, e.text));
@@ -1406,17 +1519,26 @@
   function backupDue() {
     if (!hasAnyData()) return false;
     var last = lastBackupAt();
-    return !last || daysSince(last) >= BACKUP_REMIND_DAYS;
+    return !last || daysSince(last) >= BACKUP_REMIND_DAYS || (dataSizeKB() > DATA_WARN_KB && daysSince(last) >= 1);
   }
   function updateBackupDot() {
     var b = document.querySelector('.tabbar button[data-tab="data"]');
     if (b) b.classList.toggle('needs-backup', backupDue());
   }
+  function dataSizeKB() {
+    try { return Math.ceil((localStorage.getItem(DATA_KEY) || '').length * 2 / 1024); }
+    catch (e) { return 0; }
+  }
+  function relDays(n) {
+    if (typeof Intl === 'object' && Intl.RelativeTimeFormat) {
+      try { return new Intl.RelativeTimeFormat('zh-TW', { numeric: 'auto' }).format(-n, 'day'); } catch (e) { /* 用下面的寫法 */ }
+    }
+    return n === 0 ? '今天' : n + ' 天前';
+  }
   function backupStatusText() {
     var last = lastBackupAt();
     if (!last) return '還沒備份過';
-    var d = daysSince(last);
-    return '上次備份：' + (d === 0 ? '今天' : d + ' 天前') + '（' + dateStr(new Date(last)) + '）';
+    return '上次備份：' + relDays(daysSince(last)) + '（' + dateStr(new Date(last)) + '）';
   }
   function persistText() {
     return {
@@ -1426,14 +1548,56 @@
       unsupported: '⚠️ 這個瀏覽器不支援持久儲存，請定期備份。'
     }[persistState];
   }
+  function sizeText() {
+    var kb = dataSizeKB();
+    var txt = '紀錄大小：約 ' + (kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB');
+    return kb > DATA_WARN_KB ? txt + '。⚠️ 快到瀏覽器的上限（約 5 MB），請先備份。' : txt;
+  }
   function backupBanner() {
     if (!backupDue()) return null;
     var last = lastBackupAt();
     return h('div', { class: 'card banner-warn' },
       h('div', { class: 'grow' },
         h('strong', null, last ? '已經 ' + daysSince(last) + ' 天沒備份了' : '還沒備份過紀錄'),
-        h('p', { class: 'small' }, '紀錄只存在這支手機裡，下載一份備份存到雲端硬碟比較安心。')),
+        h('p', { class: 'small' }, '紀錄只存在這支手機裡，備份一份到雲端硬碟比較安心。')),
       h('button', { type: 'button', class: 'btn primary', onclick: backup }, '立即備份'));
+  }
+
+  // ---------- 安裝到主畫面 ----------
+  var installPrompt = null;
+  function isStandalone() {
+    return Boolean((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true);
+  }
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();          // 不跳 Chrome 的小橫幅，改在「總覽」顯示安裝卡片
+    installPrompt = e;
+    if (currentTab === 'data') renderData();
+  });
+  window.addEventListener('appinstalled', function () {
+    installPrompt = null;
+    toast('已安裝到主畫面 🎉');
+    requestPersist();            // 安裝後瀏覽器通常會同意持久儲存
+    if (currentTab === 'data') renderData();
+  });
+  function installCard() {
+    if (!installPrompt || isStandalone()) return null;
+    return h('div', { class: 'card install-card' },
+      h('img', { src: 'icon-192.png', alt: '', width: 52, height: 52 }),
+      h('div', { class: 'grow' },
+        h('strong', null, '安裝到主畫面'),
+        h('p', { class: 'small muted' }, '全螢幕開啟、沒網路也能用，紀錄也比較不會被清掉。')),
+      h('button', {
+        type: 'button', class: 'btn primary',
+        onclick: function () {
+          var p = installPrompt;
+          if (!p) return;
+          installPrompt = null;     // 每個事件只能 prompt 一次
+          p.prompt();
+          Promise.resolve(p.userChoice).then(function (choice) {
+            if (choice && choice.outcome !== 'accepted') toast('之後也可以從瀏覽器選單「加到主畫面」');
+          }, function () { /* 使用者關掉 */ }).then(function () { if (currentTab === 'data') renderData(); });
+        }
+      }, '安裝'));
   }
 
   // ---------- 匯出與備份 ----------
@@ -1447,13 +1611,15 @@
       h('option', { value: 'goals' }, '只有目標'),
       h('option', { value: 'weights' }, '只有體重'),
       h('option', { value: 'journal' }, '只有日記'));
-    var fileInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: function (e) { restoreBackup(e.target); } });
+    var fileInput = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', hidden: true, onchange: function (e) { restoreBackup(e.target); } });
     function stat(n, label) { return h('div', { class: 'stat' }, h('b', null, String(n)), h('span', { class: 'muted small' }, label)); }
+    var canShareFile = Boolean(backupShareFile()) && isTouch();
 
     var level = makeLevelFn();
     updateBackupDot();
     append(root, [
       backupBanner(),
+      installCard(),
       calendarCard(level),
       h('div', { class: 'card' }, growCard(level)),
       wallCard(level),
@@ -1469,63 +1635,408 @@
           h('button', { type: 'button', class: 'btn primary grow', onclick: function () { shareText('Find Your Life', buildText(scope.value)); } }, '分享 / 複製'))),
       h('h2', { class: 'section-title' }, '備份與還原'),
       h('div', { class: 'card stack' },
-        h('p', { class: 'muted small' }, '資料只存在這台裝置的瀏覽器裡，換手機或清除瀏覽器資料前請先備份。'),
+        h('p', { class: 'muted small' }, canShareFile
+          ? '資料只存在這台裝置的瀏覽器裡。按「備份到雲端」後選 Google 雲端硬碟或 Samsung Cloud，換手機時就能還原。'
+          : '資料只存在這台裝置的瀏覽器裡，換手機或清除瀏覽器資料前請先備份。'),
         h('p', { class: 'small backup-status' }, backupStatusText()),
         h('p', { class: 'muted small' }, persistText()),
-        h('div', { class: 'row gap' },
-          h('button', { type: 'button', class: 'btn grow', onclick: backup }, '下載備份'),
-          h('button', { type: 'button', class: 'btn grow', onclick: function () { fileInput.click(); } }, '從備份還原')),
+        h('p', { class: 'muted small' + (dataSizeKB() > DATA_WARN_KB ? ' danger-text' : '') }, sizeText()),
+        h('div', { class: 'row gap wrap' },
+          canShareFile ? h('button', { type: 'button', class: 'btn primary grow', onclick: shareBackup }, '備份到雲端') : null,
+          h('button', { type: 'button', class: 'btn', onclick: downloadBackup }, canShareFile ? '下載檔案' : '下載備份'),
+          h('button', { type: 'button', class: 'btn', onclick: function () { fileInput.click(); } }, '從備份還原')),
         fileInput)
     ]);
   }
-  function backup() {
-    var payload = { app: 'Find Your Life', version: 2, exportedAt: new Date().toISOString(), data: data };
-    download('Find-Your-Life-backup_' + today() + '.json', JSON.stringify(payload, null, 2), 'application/json');
+  function backupJSON() {
+    return JSON.stringify({ app: 'Find Your Life', version: 2, appVersion: APP_VERSION, exportedAt: new Date().toISOString(), data: data }, null, 2);
+  }
+  function backupName() { return 'Find-Your-Life-backup_' + today(); }
+  // 找一個分享選單願意收的檔案格式：先試 .json，不行就用 .txt（內容一樣，還原時兩種都吃）
+  function backupShareFile() {
+    if (!navigator.canShare || !navigator.share || typeof File !== 'function') return null;
+    var json = backupJSON();
+    var candidates = [[backupName() + '.json', 'application/json'], [backupName() + '.txt', 'text/plain']];
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        var f = new File([json], candidates[i][0], { type: candidates[i][1] });
+        if (navigator.canShare({ files: [f] })) return f;
+      } catch (e) { /* 換下一種 */ }
+    }
+    return null;
+  }
+  function markBackedUp(msg) {
     localStorage.setItem(BACKUP_KEY, String(Date.now()));
-    toast('已下載備份，記得存到雲端硬碟或 Samsung Cloud');
+    toast(msg);
     if (currentTab === 'data') renderData(); else updateBackupDot();
   }
+  function shareBackup() {
+    var f = backupShareFile();
+    if (!f) { downloadBackup(); return; }
+    navigator.share({ files: [f], title: 'Find Your Life 備份 ' + today() }).then(function () {
+      markBackedUp('已送出備份，記得確認雲端硬碟裡有這個檔案');
+    }, function (e) {
+      if (e && e.name === 'AbortError') return;   // 使用者自己取消
+      toast('無法分享，改用下載');
+      downloadBackup();
+    });
+  }
+  function downloadBackup() {
+    download(backupName() + '.json', backupJSON(), 'application/json');
+    markBackedUp('已下載備份，記得存到雲端硬碟或 Samsung Cloud');
+  }
+  // 手機上能分享就分享（直接選雲端硬碟），不行就下載
+  function backup() {
+    if (isTouch() && backupShareFile()) shareBackup();
+    else downloadBackup();
+  }
+
+  var MAX_BACKUP_BYTES = 20 * 1024 * 1024;
   function restoreBackup(input) {
-    var file = input.files[0];
+    var file = input.files && input.files[0];
+    input.value = '';     // 同一個檔案可以再選一次
     if (!file) return;
+    if (file.size > MAX_BACKUP_BYTES) { notice('檔案太大', '這不像是本 App 的備份檔（超過 20 MB）。'); return; }
+    if (!file.size) { notice('檔案是空的', '請重新選擇備份檔。'); return; }
     var reader = new FileReader();
+    reader.onerror = function () { notice('讀取檔案失敗', '請再試一次，或重新下載備份檔。'); };
     reader.onload = function () {
-      try {
-        var b = JSON.parse(String(reader.result || ''));
-        if (!b || b.app !== 'Find Your Life' || b.version !== 2 || !b.data) throw new Error('bad format');
-        var incoming = normalize(b.data);
-        var added = 0;
-        ['workouts', 'goals', 'journal'].forEach(function (k) {
-          var map = new Map(data[k].map(function (x) { return [x.id, x]; }));
-          incoming[k].forEach(function (x) { if (!map.has(x.id)) added++; map.set(x.id, x); });
-          data[k] = Array.from(map.values());
-        });
-        var wmap = new Map(data.weights.map(function (x) { return [x.date, x]; }));
-        incoming.weights.forEach(function (x) { if (!wmap.has(x.date)) added++; wmap.set(x.date, x); });
-        data.weights = Array.from(wmap.values());
-        if (!data.weightGoal && incoming.weightGoal) data.weightGoal = incoming.weightGoal;
-        ['habits', 'todos'].forEach(function (k) {
-          var m = new Map(data[k].map(function (x) { return [x.id, x]; }));
-          incoming[k].forEach(function (x) { if (!m.has(x.id)) added++; m.set(x.id, x); });
-          data[k] = Array.from(m.values());
-        });
-        Object.keys(incoming.habitLog).forEach(function (k) {
-          data.habitLog[k] = Array.from(new Set((data.habitLog[k] || []).concat(incoming.habitLog[k])));
-        });
-        data.habitsInit = true;
-        data.activeDays = Array.from(new Set(data.activeDays.concat(incoming.activeDays)));
-        Object.assign(data.checkins, incoming.checkins);
+      var b;
+      try { b = JSON.parse(String(reader.result || '').replace(/^\uFEFF/, '')); }
+      catch (e) { notice('無法還原', '檔案內容不是正確的格式，可能已經損毀。'); return; }
+      if (!b || b.app !== 'Find Your Life' || b.version !== 2 || !b.data || typeof b.data !== 'object') {
+        notice('無法還原', '請確認選的是本 App 匯出的備份檔。');
+        return;
+      }
+      var incoming = normalize(b.data);
+      var when = Date.parse(b.exportedAt);
+      var summary = [
+        incoming.workouts.length + ' 次訓練', incoming.weights.length + ' 筆體重', incoming.journal.length + ' 篇日記',
+        incoming.goals.length + ' 個目標', incoming.habits.length + ' 個習慣', incoming.todos.length + ' 個待辦'
+      ].join('、');
+      sheet({
+        title: '從備份還原？',
+        text: '備份時間：' + (isFinite(when) ? new Date(when).toLocaleString('zh-TW', { dateStyle: 'medium', timeStyle: 'short' }) : '不明') +
+          '\n內容：' + summary +
+          '\n\n會跟目前的紀錄合併，不會刪掉現有資料；同一筆紀錄以備份檔為準。',
+        actions: [{ value: '', label: '取消' }, { value: 'ok', label: '合併還原', cls: 'primary', autofocus: true }]
+      }).then(function (v) {
+        if (v !== 'ok') return;
+        var added = mergeBackup(incoming);
         save();
         toast('還原完成，新增 ' + added + ' 筆資料');
         renderData();
-      } catch (e) {
-        alert('無法還原：請確認是本 App 匯出的備份檔。');
-      }
-      input.value = '';
+      });
     };
-    reader.onerror = function () { alert('讀取檔案失敗。'); input.value = ''; };
     reader.readAsText(file, 'UTF-8');
   }
+  function mergeBackup(incoming) {
+    var added = 0;
+    ['workouts', 'goals', 'journal', 'habits', 'todos'].forEach(function (k) {
+      var map = new Map(data[k].map(function (x) { return [x.id, x]; }));
+      incoming[k].forEach(function (x) { if (!map.has(x.id)) added++; map.set(x.id, x); });
+      data[k] = Array.from(map.values());
+    });
+    var wmap = new Map(data.weights.map(function (x) { return [x.date, x]; }));
+    incoming.weights.forEach(function (x) { if (!wmap.has(x.date)) added++; wmap.set(x.date, x); });
+    data.weights = Array.from(wmap.values());
+    if (!data.weightGoal && incoming.weightGoal) data.weightGoal = incoming.weightGoal;
+    Object.keys(incoming.habitLog).forEach(function (k) {
+      data.habitLog[k] = Array.from(new Set((data.habitLog[k] || []).concat(incoming.habitLog[k])));
+    });
+    data.habitsInit = true;
+    data.activeDays = Array.from(new Set(data.activeDays.concat(incoming.activeDays)));
+    Object.assign(data.checkins, incoming.checkins);
+    return added;
+  }
+
+  // ---------- 手機返回鍵：關閉編輯畫面，而不是跳出 App ----------
+  // 打開編輯畫面時 pushState 一筆紀錄；按返回鍵觸發 popstate 就關掉它。
+  // 用畫面上的按鈕關閉時，自己 history.back() 把那筆紀錄收掉（pendingBack 期間要開新的就先排隊）。
+  var layer = null;          // { tab, close }
+  var pendingBack = false;
+  var deferredLayer = null;
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  function openLayer(tab, close) {
+    if (pendingBack) { deferredLayer = { tab: tab, close: close }; return; }
+    if (layer) {
+      if (layer.tab !== tab) history.replaceState({ fyl: tab }, '');
+      layer.tab = tab;
+      layer.close = close;
+      return;
+    }
+    layer = { tab: tab, close: close };
+    history.pushState({ fyl: tab }, '');
+  }
+  function dropLayer(tab) {
+    if (deferredLayer && deferredLayer.tab === tab) deferredLayer = null;
+    if (!layer || layer.tab !== tab) return;
+    layer = null;
+    if (history.state && history.state.fyl) { pendingBack = true; history.back(); }
+  }
+  function syncLayer(tab, isOpen, close) {
+    if (isOpen) openLayer(tab, close); else dropLayer(tab);
+  }
+  window.addEventListener('popstate', function () {
+    if (pendingBack) {
+      pendingBack = false;
+      if (deferredLayer) { var d = deferredLayer; deferredLayer = null; openLayer(d.tab, d.close); }
+      return;
+    }
+    if (!layer) return;
+    var l = layer;
+    layer = null;
+    if (l.tab === currentTab) l.close();
+  });
+
+  // ---------- 訓練時螢幕常亮（Screen Wake Lock） ----------
+  var wakeSupported = 'wakeLock' in navigator;
+  var wakePref = localStorage.getItem(WAKE_KEY) !== '0';
+  var wakeLock = null;
+  var wakePending = false;
+  var wakeFailed = false;
+  function wakeWanted() {
+    return wakeSupported && wakePref && currentTab === 'workout' && Boolean(editingWorkoutId) && document.visibilityState === 'visible';
+  }
+  function syncWakeLock() {
+    if (!wakeSupported) return;
+    if (wakeWanted()) {
+      if (wakeLock || wakePending) return;
+      wakePending = true;
+      navigator.wakeLock.request('screen').then(function (lock) {
+        wakePending = false;
+        wakeFailed = false;
+        if (!wakeWanted()) { lock.release().catch(function () {}); paintWakeChip(); return; }
+        wakeLock = lock;
+        // 切到背景時系統會自動釋放，回到前景再要一次
+        lock.addEventListener('release', function () { if (wakeLock === lock) { wakeLock = null; paintWakeChip(); } });
+        paintWakeChip();
+      }, function () {
+        // 省電模式等情況會被拒絕
+        wakePending = false;
+        wakeFailed = true;
+        paintWakeChip();
+      });
+    } else if (wakeLock) {
+      var l = wakeLock;
+      wakeLock = null;
+      l.release().catch(function () {});
+      paintWakeChip();
+    }
+  }
+  function wakeChip() {
+    if (!wakeSupported) return null;
+    var chip = h('button', {
+      type: 'button', id: 'wake-chip', class: 'chip',
+      onclick: function () {
+        wakePref = !wakePref;
+        localStorage.setItem(WAKE_KEY, wakePref ? '1' : '0');
+        wakeFailed = false;
+        syncWakeLock();
+        paintWakeChip();
+        toast(wakePref ? '訓練時螢幕會保持亮著' : '螢幕會照系統設定自動關閉');
+      }
+    });
+    paintWakeChip(chip);
+    return chip;
+  }
+  function paintWakeChip(el) {
+    el = el || $('wake-chip');
+    if (!el) return;
+    var on = wakePref && !wakeFailed;
+    el.textContent = !wakePref ? '🌙 螢幕會關' : wakeFailed ? '⚠️ 無法常亮' : '☀️ 螢幕常亮';
+    el.classList.toggle('on', on);
+    el.setAttribute('aria-pressed', wakePref ? 'true' : 'false');
+    if (wakeFailed) el.title = '系統拒絕保持螢幕亮著（可能是省電模式），回到 App 時會再試一次';
+    else el.removeAttribute('title');
+  }
+
+  // ---------- 主畫面圖示徽章：今天還剩幾個習慣（只有安裝後、系統支援時才會顯示） ----------
+  function updateAppBadge() {
+    if (!navigator.setAppBadge || !navigator.clearAppBadge) return;
+    var p = habitProgress(today());
+    var left = p.total - p.done;
+    (left > 0 ? navigator.setAppBadge(left) : navigator.clearAppBadge()).catch(function () { /* 不支援就算了 */ });
+  }
+
+  // ---------- 頁面轉場（View Transitions API） ----------
+  var TAB_ORDER = ['workout', 'weight', 'goals', 'journal', 'data'];
+  function withTransition(fn, dir) {
+    if (!document.startViewTransition || reducedMotion() || document.visibilityState !== 'visible') { fn(); return; }
+    var root = document.documentElement;
+    root.setAttribute('data-vt', dir || 'fade');
+    try {
+      var t = document.startViewTransition(fn);
+      var clean = function () { root.removeAttribute('data-vt'); };
+      // 快速連點分頁時，前一個轉場會被跳過，ready 會 reject；那是正常情況，不要報錯
+      if (t.ready) t.ready.catch(function () {});
+      t.finished.then(clean, clean);
+    } catch (e) {
+      root.removeAttribute('data-vt');
+      fn();
+    }
+  }
+
+  // ---------- 從主畫面捷徑、或其他 App 分享進來 ----------
+  // manifest 的 shortcuts：?tab=workout&do=start、?tab=weight&do=log、?tab=goals、?tab=journal&do=write
+  // manifest 的 share_target：?share_title=…&share_text=…&share_url=…
+  function readLaunchParams() {
+    var p;
+    try { p = new URLSearchParams(location.search); } catch (e) { return null; }
+    var out = {
+      tab: p.get('tab'), act: p.get('do'),
+      title: (p.get('share_title') || '').trim(), text: (p.get('share_text') || '').trim(), url: (p.get('share_url') || '').trim()
+    };
+    if (!out.tab && !out.act && !out.title && !out.text && !out.url) return null;
+    // 把參數從網址拿掉，重新整理時才不會重複處理
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* 忽略 */ }
+    return out;
+  }
+  function composeShared(p) {
+    var text = p.text;
+    // Android 常把網址塞在 text 裡，避免重複
+    if (p.title && text.indexOf(p.title) < 0) text = p.title + (text ? '\n' + text : '');
+    if (p.url && text.indexOf(p.url) < 0) text = text + (text ? '\n' : '') + p.url;
+    return text.slice(0, 20000);
+  }
+  function focusLater(selector) {
+    setTimeout(function () {
+      var el = document.querySelector(selector);
+      if (el) { el.focus(); if (el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }
+    }, 80);
+  }
+  function runShortcut(p) {
+    var tab = panes[p.tab] ? p.tab : null;
+    if (p.act === 'start') {
+      // 今天 4 小時內開過的訓練就接著練，不要多開一筆空的
+      var recent = sortedWorkouts().find(function (w) { return w.date === today() && Date.now() - w.createdAt < 4 * 3600000; });
+      switchTab('workout');
+      if (recent) { editingWorkoutId = recent.id; renderWorkout(); }
+      else startWorkout(null);
+      focusLater('#pane-workout input[list="exercise-names"]');
+      return;
+    }
+    if (tab) switchTab(tab);
+    if (p.act === 'log' && tab === 'weight') focusLater('#pane-weight .kg-field input');
+    if (p.act === 'write' && tab === 'journal') { editingEntryId = null; renderJournal(); focusLater('#pane-journal .journal-input'); }
+  }
+  function openShareSheet(text) {
+    var ta = h('textarea', { class: 'input share-input', rows: 4, 'aria-label': '分享進來的內容', value: text });
+    return sheet({
+      title: '收到分享的內容',
+      text: '可以先修改，再選要存到哪裡。',
+      body: ta,
+      actions: [
+        { value: 'journal', label: '📓 存成今天的日記', cls: 'primary' },
+        { value: 'todo', label: '☑ 加到今天的待辦（一行一項）' },
+        { value: 'goal', label: '🎯 設為短期目標' },
+        { value: '', label: '取消' }
+      ]
+    }).then(function (where) {
+      var value = ta.value.trim();
+      if (!where) return;
+      if (!value) { toast('內容是空的，沒有存'); return; }
+      if (where === 'journal') {
+        data.journal.push({ id: uid(), date: today(), text: value, createdAt: Date.now(), updatedAt: Date.now() });
+        save();
+        switchTab('journal');
+        toast('已存成日記');
+      } else if (where === 'todo') {
+        var lines = value.split(/\r?\n/).map(function (s) { return s.replace(/^[\s\-•・*☐☑]+/, '').trim().slice(0, 200); }).filter(Boolean).slice(0, 30);
+        lines.forEach(function (t, i) { data.todos.push({ id: uid() + i, text: t, date: today(), done: false, doneAt: null, createdAt: Date.now() + i }); });
+        save();
+        switchTab('goals');
+        toast('已加入 ' + lines.length + ' 個待辦');
+      } else if (where === 'goal') {
+        data.goals.push({ id: uid(), text: value.replace(/\s+/g, ' ').slice(0, 200), due: '', done: false, doneAt: null, createdAt: Date.now() });
+        goalsOpen = true;
+        save();
+        switchTab('goals');
+        toast('已新增目標，可以點它設定截止日');
+      }
+    });
+  }
+
+  // ---------- 新版本：提示更新，更新後說明新功能 ----------
+  var swReg = null;
+  var updateRequested = false;
+  var reloading = false;
+  var lastUpdateCheck = Date.now();
+  function showUpdateBar() { $('update-bar').hidden = false; }
+  function applyUpdate() {
+    updateRequested = true;
+    $('update-btn').disabled = true;
+    // 記住目前畫面，重新載入後回到這裡
+    try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ tab: currentTab, workout: editingWorkoutId })); } catch (e) { /* 無痕模式 */ }
+    // 編輯畫面的返回鍵紀錄要先收掉，不然重新載入後要多按一次返回
+    if (history.state && history.state.fyl) {
+      var started = false;
+      var go = function () { if (started) return; started = true; activateWaiting(); };
+      layer = null;
+      deferredLayer = null;
+      pendingBack = true;
+      window.addEventListener('popstate', function () { setTimeout(go, 0); }, { once: true });
+      setTimeout(go, 800);
+      history.back();
+      return;
+    }
+    activateWaiting();
+  }
+  function activateWaiting() {
+    var waiting = swReg && swReg.waiting;
+    if (waiting) {
+      waiting.postMessage({ type: 'SKIP_WAITING' });
+      // 萬一 controllerchange 沒來，3 秒後還是重新載入
+      setTimeout(function () { if (!reloading) { reloading = true; location.reload(); } }, 3000);
+    } else {
+      reloading = true;
+      location.reload();
+    }
+  }
+  $('update-btn').addEventListener('click', applyUpdate);
+  $('update-later').addEventListener('click', function () { $('update-bar').hidden = true; toast('下次打開 App 時會自動更新'); });
+  function watchWorker(worker) {
+    if (!worker) return;
+    worker.addEventListener('statechange', function () {
+      // 第一次安裝（沒有 controller）不用提示
+      if (worker.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar();
+    });
+  }
+  function checkForUpdate(force) {
+    if (!swReg || (!force && Date.now() - lastUpdateCheck < 30 * 60000)) return;
+    lastUpdateCheck = Date.now();
+    swReg.update().catch(function () { /* 離線時略過 */ });
+  }
+  function restoreAfterUpdate() {
+    var r = null;
+    try { r = JSON.parse(sessionStorage.getItem(RESUME_KEY)); sessionStorage.removeItem(RESUME_KEY); } catch (e) { r = null; }
+    if (!r || typeof r !== 'object') return;
+    if (panes[r.tab]) currentTab = r.tab;
+    if (r.workout && data.workouts.some(function (w) { return w.id === r.workout; })) editingWorkoutId = r.workout;
+  }
+  function whatsNew() {
+    if (!APP_VERSION) return Promise.resolve();
+    var seen = Number(localStorage.getItem(SEEN_KEY)) || 0;
+    try { localStorage.setItem(SEEN_KEY, String(APP_VERSION)); } catch (e) { /* 空間滿了也不影響 */ }
+    var items = WHATS_NEW[APP_VERSION];
+    // 新使用者不用看；舊使用者（以前沒有這個 key、但有資料）要看
+    var isUpgrade = seen ? seen < APP_VERSION : hasAnyData();
+    if (!items || !isUpgrade) return Promise.resolve();
+    return sheet({
+      title: '✨ 新功能',
+      body: h('ul', { class: 'sheet-list' }, items.map(function (t) { return h('li', null, t); })),
+      actions: [{ value: 'ok', label: '好的', cls: 'primary', autofocus: true }]
+    });
+  }
+
+  // ---------- 同一支手機開了兩個分頁時，同步資料，避免互相覆蓋 ----------
+  window.addEventListener('storage', function (e) {
+    if (e.key !== DATA_KEY || e.newValue == null) return;
+    data = load();
+    panes[currentTab]();
+    updateBackupDot();
+    updateAppBadge();
+  });
 
   // ---------- 分頁 ----------
   var panes = { workout: renderWorkout, weight: renderWeight, goals: renderToday, journal: renderJournal, data: renderData };
@@ -1537,36 +2048,69 @@
     $('today-label').textContent = new Date().toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }) + ' · Find Your Life';
   }
   var TAB_TITLES = { workout: '訓練', weight: '體重', goals: '今日', journal: '日記', data: '總覽' };
-  function switchTab(tab) {
-    currentTab = tab;
-    $('page-title').textContent = TAB_TITLES[tab];
-    localStorage.setItem(TAB_KEY, tab);
-    Object.keys(panes).forEach(function (k) { $('pane-' + k).hidden = k !== tab; });
-    document.querySelectorAll('.tabbar button').forEach(function (b) {
-      b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false');
-    });
-    renderHeader();
-    panes[tab]();
-    window.scrollTo(0, 0);
+  function switchTab(tab, animate) {
+    var from = currentTab;
+    // 離開有編輯畫面的分頁時，把返回鍵紀錄收掉（編輯狀態保留，回來會再加上）
+    if (layer && layer.tab !== tab) dropLayer(layer.tab);
+    function apply() {
+      currentTab = tab;
+      $('page-title').textContent = TAB_TITLES[tab];
+      try { localStorage.setItem(TAB_KEY, tab); } catch (e) { /* 忽略 */ }
+      Object.keys(panes).forEach(function (k) { $('pane-' + k).hidden = k !== tab; });
+      document.querySelectorAll('.tabbar button').forEach(function (b) {
+        var on = b.dataset.tab === tab;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      });
+      renderHeader();
+      panes[tab]();
+      syncWakeLock();
+      window.scrollTo(0, 0);
+    }
+    if (animate && from !== tab) withTransition(apply, TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(from) ? 'fwd' : 'back');
+    else apply();
   }
   document.querySelectorAll('.tabbar button').forEach(function (b) {
-    b.addEventListener('click', function () { switchTab(b.dataset.tab); });
+    b.addEventListener('click', function () { switchTab(b.dataset.tab, true); });
   });
-  // App 長時間開著跨過午夜時，回到前景就更新日期
+  // App 長時間開著跨過午夜時，回到前景就更新日期；也順便檢查新版本、重新要求螢幕常亮
   document.addEventListener('visibilitychange', function () {
+    syncWakeLock();
     if (document.visibilityState !== 'visible') return;
     renderHeader();
-    if (renderedDay !== today()) { renderedDay = today(); panes[currentTab](); }
+    if (renderedDay !== today()) { renderedDay = today(); panes[currentTab](); updateAppBadge(); }
     if (restTimer) tickRest();
+    checkForUpdate(false);
   });
 
+  restoreAfterUpdate();
+  var launch = readLaunchParams();
   switchTab(currentTab);
   updateBackupDot();
+  updateAppBadge();
   requestPersist();
+  if (launch && (launch.title || launch.text || launch.url)) {
+    var sharedText = composeShared(launch);
+    openShareSheet(sharedText).then(whatsNew);
+  } else {
+    if (launch) runShortcut(launch);
+    whatsNew();
+  }
 
   if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      // 只有使用者按了「更新」才重新載入；第一次安裝時的 clients.claim 不要重整
+      if (!updateRequested || reloading) return;
+      reloading = true;
+      location.reload();
+    });
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./service-worker.js').catch(function (e) { console.error('無法啟用離線快取：', e); });
+      navigator.serviceWorker.register('./service-worker.js').then(function (reg) {
+        swReg = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) showUpdateBar();
+        watchWorker(reg.installing);
+        reg.addEventListener('updatefound', function () { watchWorker(reg.installing); });
+      }).catch(function (e) { console.error('無法啟用離線快取：', e); });
     });
   }
 }());

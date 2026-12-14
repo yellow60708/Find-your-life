@@ -1,10 +1,10 @@
-// 每次改版請一起更新：這裡的 CACHE_NAME，以及 index.html 裡 style.css / app.js 的 ?v= 版本號
-var CACHE_NAME = 'find-your-life-v8';
+// 每次改版請一起更新：這裡的 CACHE_NAME、APP_FILES 的 ?v=，以及 index.html 裡 style.css / app.js 的 ?v= 版本號
+var CACHE_NAME = 'find-your-life-v9';
 var APP_FILES = [
   './',
   './index.html',
-  './style.css?v=8',
-  './app.js?v=8',
+  './style.css?v=9',
+  './app.js?v=9',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
@@ -19,14 +19,20 @@ var APP_FILES = [
   './images/grow-3.webp',
   './images/grow-4.webp'
 ];
+var INDEX_URL = new URL('./index.html', self.registration.scope).href;
 
+// 安裝新版本：先把檔案都存好，但「不」立刻接手。
+// 第一次安裝會自動啟用；之後的新版本會等到使用者在 App 裡按「立即更新」（SKIP_WAITING），
+// 或是所有視窗都關掉後才啟用，避免用到一半檔案被換掉。
 self.addEventListener('install', function (event) {
   event.waitUntil(caches.open(CACHE_NAME).then(function (cache) {
     // no-cache：安裝時一定向伺服器確認，避免把瀏覽器快取裡的舊檔存進來
     return cache.addAll(APP_FILES.map(function (url) { return new Request(url, { cache: 'no-cache' }); }));
-  }).then(function () {
-    return self.skipWaiting();
   }));
+});
+
+self.addEventListener('message', function (event) {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', function (event) {
@@ -43,19 +49,24 @@ self.addEventListener('activate', function (event) {
 self.addEventListener('fetch', function (event) {
   var request = event.request;
   if (request.method !== 'GET') return;
-  var sameOrigin = new URL(request.url).origin === self.location.origin;
-  var networkRequest = sameOrigin ? new Request(request.url, { cache: 'no-cache', credentials: 'same-origin' }) : request;
+  var url = new URL(request.url);
+  var sameOrigin = url.origin === self.location.origin;
+  if (!sameOrigin) return;   // 只處理自己的檔案
+  var isNav = request.mode === 'navigate';
+  var networkRequest = new Request(request.url, { cache: 'no-cache', credentials: 'same-origin' });
+  // 捷徑、分享進來的網址帶有 ?tab=…、?share_text=…，頁面本身都是 index.html，只存一份
+  var cacheKey = isNav ? INDEX_URL : request;
 
   event.respondWith(fetch(networkRequest).then(function (response) {
-    if (response.ok) {
+    if (response.ok && response.type === 'basic') {
       var copy = response.clone();
-      caches.open(CACHE_NAME).then(function (cache) { return cache.put(request, copy); });
+      event.waitUntil(caches.open(CACHE_NAME).then(function (cache) { return cache.put(cacheKey, copy); }));
     }
     return response;
   }).catch(function () {
-    return caches.match(request).then(function (cachedResponse) {
+    return caches.match(cacheKey, { ignoreSearch: isNav }).then(function (cachedResponse) {
       if (cachedResponse) return cachedResponse;
-      if (request.mode === 'navigate') return caches.match('./index.html');
+      if (isNav) return caches.match(INDEX_URL);
       return Response.error();
     });
   }));

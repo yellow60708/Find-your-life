@@ -4,11 +4,17 @@
   "short_name": "Find Your Life",
   "description": "記錄健身訓練、設定短期目標、寫日記，並匯出成筆記。",
   "lang": "zh-TW",
+  "dir": "ltr",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#f7f3ea",
   "theme_color": "#f7f3ea",
+  "categories": ["health", "fitness", "lifestyle", "productivity"],
+  "launch_handler": {
+    "client_mode": "navigate-existing"
+  },
   "icons": [
     {
       "src": "icon-192.png",
@@ -28,5 +34,44 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "shortcuts": [
+    {
+      "name": "開始訓練",
+      "short_name": "開始訓練",
+      "description": "直接開始一次新的訓練",
+      "url": "./index.html?tab=workout&do=start",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "記錄體重",
+      "short_name": "記體重",
+      "description": "記下今天的體重",
+      "url": "./index.html?tab=weight&do=log",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "今日習慣",
+      "short_name": "今日",
+      "description": "打勾今天的習慣和待辦",
+      "url": "./index.html?tab=goals",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "寫日記",
+      "short_name": "寫日記",
+      "description": "寫今天的日記",
+      "url": "./index.html?tab=journal&do=write",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "share_target": {
+    "action": "./index.html",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  }
 }

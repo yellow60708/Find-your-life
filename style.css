@@ -23,6 +23,7 @@
   --lv1-bg: #cde5d3; --lv1-bd: #8fbf9c;
   --lv2-bg: #4f8a63; --lv2-bd: #2f5e42;
 
+  color-scheme: light only;   /* 刻意不做深色模式，也不讓瀏覽器自動反色 */
   font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -35,6 +36,10 @@ button, input, select, textarea { font: inherit; color: inherit; touch-action: m
 button { -webkit-user-select: none; user-select: none; }
 
 html, body { background: var(--bg); }
+/* 對話框開著時，背後的頁面不要跟著捲 */
+html:has(dialog[open]) { overflow: hidden; }
+h1, h2, h3, strong { text-wrap: balance; }
+p { text-wrap: pretty; }
 body {
   margin: 0;
   color: var(--text);
@@ -113,6 +118,8 @@ input[type="date"].input { min-width: 0; }
 .row > .input.grow { width: 0; }
 .input:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
 textarea.input { resize: vertical; display: block; line-height: 1.6; }
+/* 支援的瀏覽器：輸入框跟著內容長高，不用自己拉 */
+textarea.input { field-sizing: content; max-height: 60vh; }
 .check { width: 26px; height: 26px; margin: 0; accent-color: var(--ok); cursor: pointer; flex: none; }
 
 .btn {
@@ -215,7 +222,8 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 .set-row .input { padding: 8px 4px; text-align: center; font-size: 18px; font-weight: 700; }
 .set-row .check { justify-self: center; }
 .set-row .icon-btn { min-width: 36px; }
-.set-row.done .input { background: #e9f3ec; border-color: #b9d6c4; }
+.set-row.done .input,
+.set-row:has(.check:checked) .input { background: #e9f3ec; border-color: #b9d6c4; }
 .set-no { text-align: center; color: var(--muted); font-size: 14px; font-weight: 700; }
 .add-set { margin-top: 12px; width: 100%; }
 
@@ -255,6 +263,8 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 
 /* ---------- 日記 ---------- */
 .journal-input { min-height: 160px; }
+/* 很長的列表：畫面外的卡片先不排版，捲動更順 */
+.cv { content-visibility: auto; contain-intrinsic-size: auto 92px; }
 .journal-body { white-space: pre-wrap; word-break: break-word; margin-top: 8px; line-height: 1.7; }
 
 /* ---------- 總覽數字 ---------- */
@@ -384,19 +394,29 @@ textarea.input { resize: vertical; display: block; line-height: 1.6; }
 }
 
 .toast {
+  /* 用 Popover API 放在最上層；把瀏覽器預設的 popover 置中、外框都蓋掉 */
   position: fixed;
+  inset: auto;
   left: 50%;
-  transform: translateX(-50%);
   top: calc(var(--header-h) + 8px + var(--safe-top));
+  margin: 0;
+  border: 0;
+  transform: translateX(-50%);
   z-index: 10;
+  width: max-content;
+  max-width: 90vw;
+  overflow: visible;
   background: var(--text);
   color: #fff;
   padding: 12px 18px;
   border-radius: 14px;
   font-size: 15px;
-  max-width: 90vw;
   box-shadow: 0 8px 24px rgba(60, 50, 30, 0.25);
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 0.2s, translate 0.2s;
 }
+@starting-style { .toast { opacity: 0; translate: 0 -8px; } }
 
 /* ---------- 體重 ---------- */
 .btn.block { width: 100%; }
@@ -501,6 +521,135 @@ details.card > summary { cursor: pointer; font-weight: 700; min-height: 28px; }
 .leftovers { background: #fdf3d8; border-radius: 12px; padding: 8px 10px; }
 .goals-fold > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
 .goals-fold[open] > summary { margin-bottom: 12px; }
+
+/* ---------- 對話框（<dialog>）：手機上像底部面板 ---------- */
+.sheet {
+  border: 0;
+  padding: 0;                 /* 沒有 padding：點到 dialog 本身就代表點到背景 */
+  width: min(440px, calc(100vw - 20px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  margin: auto auto calc(10px + var(--safe-bottom));
+  border-radius: 24px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(40, 30, 10, 0.28);
+  overscroll-behavior: contain;
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 0.22s, translate 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+@starting-style { .sheet[open] { opacity: 0; translate: 0 24px; } }
+.sheet::backdrop { background: rgba(31, 42, 36, 0.45); transition: background-color 0.22s; }
+@starting-style { .sheet[open]::backdrop { background: rgba(31, 42, 36, 0); } }
+@media (min-width: 600px) { .sheet { margin: auto; } }
+.sheet-form { display: flex; flex-direction: column; gap: 12px; padding: 22px 18px 16px; }
+.sheet-title { margin: 0; font-size: 19px; font-weight: 800; line-height: 1.35; }
+.sheet-text { color: var(--muted); white-space: pre-line; word-break: break-word; }
+.sheet-actions { display: flex; gap: 8px; margin-top: 6px; }
+.sheet-actions > .btn { flex: 1 1 0; }
+.sheet-actions.stacked { flex-direction: column; }
+.sheet-actions.stacked > .btn { flex: none; width: 100%; white-space: normal; }
+.sheet-list { margin: 0; padding-left: 1.2em; line-height: 1.6; }
+.sheet-list li + li { margin-top: 6px; }
+.share-input { min-height: 96px; max-height: 40vh; }
+.btn.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.danger-solid:active { background: #be123c; }
+
+/* ---------- 新版本提示 ---------- */
+.update-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--tabbar-h) + 12px + var(--safe-bottom));
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--primary);
+  color: #fff;
+  border-radius: 999px;
+  padding: 6px 6px 6px 18px;
+  box-shadow: 0 8px 24px rgba(47, 98, 71, 0.35);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 0.25s, translate 0.25s;
+}
+@starting-style { .update-bar { opacity: 0; translate: 0 12px; } }
+/* 休息計時列也在的時候，往上疊一層 */
+body:has(#rest-bar:not([hidden])) .update-bar { bottom: calc(var(--tabbar-h) + 82px + var(--safe-bottom)); }
+.update-bar button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 16px;
+  background: #fff;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.update-bar .x { min-width: 40px; padding: 0; background: rgba(255, 255, 255, 0.18); color: #fff; }
+
+/* ---------- 訓練：螢幕常亮開關 ---------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.chip.on { background: #fdf3d8; border-color: #f2d796; color: #7a5b12; }
+
+/* ---------- 安裝到主畫面 ---------- */
+.install-card { display: flex; align-items: center; gap: 12px; background: #eef6f0; box-shadow: 0 0 0 1px #cfe3d5; }
+.install-card img { width: 52px; height: 52px; border-radius: 14px; flex: none; }
+.install-card .btn { flex: 0 0 auto; }
+
+/* ---------- 頁面轉場（View Transitions） ---------- */
+.app-header { view-transition-name: app-header; }
+.tabbar { view-transition-name: tabbar; }
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-group(*) { animation-duration: 0.2s; }
+  html[data-vt="fwd"]::view-transition-old(root) { animation: 0.16s ease-in both vt-out-left; }
+  html[data-vt="fwd"]::view-transition-new(root) { animation: 0.22s ease-out both vt-in-right; }
+  html[data-vt="back"]::view-transition-old(root) { animation: 0.16s ease-in both vt-out-right; }
+  html[data-vt="back"]::view-transition-new(root) { animation: 0.22s ease-out both vt-in-left; }
+}
+@keyframes vt-out-left { to { opacity: 0; transform: translateX(-28px); } }
+@keyframes vt-out-right { to { opacity: 0; transform: translateX(28px); } }
+@keyframes vt-in-right { from { opacity: 0; transform: translateX(28px); } }
+@keyframes vt-in-left { from { opacity: 0; transform: translateX(-28px); } }
+
+/* ---------- 摺疊區塊展開動畫（::details-content） ---------- */
+@supports selector(::details-content) {
+  @media (prefers-reduced-motion: no-preference) {
+    :root { interpolate-size: allow-keywords; }
+    details::details-content {
+      block-size: 0;
+      overflow: clip;
+      overflow-clip-margin: 6px;    /* 不要切到卡片陰影和焦點外框 */
+      transition: block-size 0.25s ease, content-visibility 0.25s allow-discrete;
+    }
+    details[open]::details-content { block-size: auto; }
+  }
+}
+
+/* ---------- 減少動態效果 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
 
 /* ---------- 很窄的手機（≤ 340px） ---------- */
 @media (max-width: 340px) {
