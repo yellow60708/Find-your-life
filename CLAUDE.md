@@ -26,6 +26,8 @@
 - 確認、提示一律用 `confirmAsk()`／`notice()`／`sheet()`（`<dialog>`，回傳 Promise），不要再用 `confirm()`、`alert()`。
 - 有「編輯畫面」的分頁，render 函式最後要呼叫 `syncLayer(tab, 是否開著, 關閉函式)`，手機返回鍵才會關閉它而不是跳出 App。
 - 訓練編輯畫面開著時會用 Wake Lock 讓螢幕常亮（`syncWakeLock()`）。
+- 按 Enter 送出一律用 `onEnter(input, fn)`，它會略過中文輸入法選字時的 Enter。
+- `toast()` 只放短暫的確認訊息、不放按鈕；對話框開著時會等它關掉才顯示，並用 `ariaNotify()`（備案 `#sr-status`）唸給螢幕閱讀器。
 
 ## 資料（localStorage）
 - **`fyl_data_v2`**：主要資料。**不要改這個 key**；要改格式就寫轉換程式。欄位有：
@@ -64,7 +66,7 @@
 
 Service Worker 不會自動接手：新版本裝好後畫面下方會出現「有新版本・立即更新」。
 
-目前版本是 **v9**。
+目前版本是 **v10**。
 
 ## 設計
 - 暖色系，變數都在 `style.css` 的 `:root`：
@@ -83,6 +85,14 @@ Service Worker 不會自動接手：新版本裝好後畫面下方會出現「�
   - console 有沒有錯誤。
 - 測試前先把 `fyl_data_v2` 存進 sessionStorage，測完要還原。
 - 測完把視窗設回 desktop。
+
+## 現代網頁規範（v10 用 Modern Web Guidance 檢查過）
+- 對話框：不要改 `html`／`body` 的 `overflow` 來鎖捲動，用 `dialog:modal` 和 `::backdrop` 的 `overscroll-behavior: contain`。
+- 動畫：位移、縮放放在 `@media (prefers-reduced-motion: no-preference)` 裡；不要用全域的 `animation-duration: 0.01ms`。
+- 進出最上層（dialog、popover）的動畫要一起轉場 `display` 和 `overlay`，`transition-behavior: allow-discrete` 要分開寫。
+- 分頁轉場用 `startViewTransition({ update, types })` 配 `:active-view-transition-type()`。
+- `content-visibility: auto` 只加在第一個畫面以外的卡片（`CV_FROM`）。
+- 底部選單是 `nav`，目前頁面用 `aria-current="page"`，不要用 `aria-selected`。
 
 ## 已經做的平台功能（v9）
 - 主畫面捷徑（`manifest.json` 的 `shortcuts`，網址 `?tab=…&do=start|log|write`）。

@@ -36,10 +36,9 @@ button, input, select, textarea { font: inherit; color: inherit; touch-action: m
 button { -webkit-user-select: none; user-select: none; }
 
 html, body { background: var(--bg); }
-/* 對話框開著時，背後的頁面不要跟著捲 */
-html:has(dialog[open]) { overflow: hidden; }
-h1, h2, h3, strong { text-wrap: balance; }
-p { text-wrap: pretty; }
+/* 標題行長平均、內文避免最後一行只剩一個字（不支援的瀏覽器照一般斷行） */
+h1, h2, h3 { text-wrap: balance; }
+p, li { text-wrap: pretty; }
 body {
   margin: 0;
   color: var(--text);
@@ -119,7 +118,7 @@ input[type="date"].input { min-width: 0; }
 .input:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
 textarea.input { resize: vertical; display: block; line-height: 1.6; }
 /* 支援的瀏覽器：輸入框跟著內容長高，不用自己拉 */
-textarea.input { field-sizing: content; max-height: 60vh; }
+textarea.input { field-sizing: content; min-block-size: 3lh; max-height: 60vh; }
 .check { width: 26px; height: 26px; margin: 0; accent-color: var(--ok); cursor: pointer; flex: none; }
 
 .btn {
@@ -264,7 +263,7 @@ textarea.input { field-sizing: content; max-height: 60vh; }
 /* ---------- 日記 ---------- */
 .journal-input { min-height: 160px; }
 /* 很長的列表：畫面外的卡片先不排版，捲動更順 */
-.cv { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+.cv { content-visibility: auto; contain-intrinsic-size: auto none auto 92px; }
 .journal-body { white-space: pre-wrap; word-break: break-word; margin-top: 8px; line-height: 1.7; }
 
 /* ---------- 總覽數字 ---------- */
@@ -299,7 +298,9 @@ textarea.input { field-sizing: content; max-height: 60vh; }
 .cal-foot b { color: var(--text); font-size: 18px; }
 .cal-detail { margin-top: 6px; }
 
-.pop { animation: pop 0.45s ease-out; }
+@media (prefers-reduced-motion: no-preference) {
+  .pop { animation: pop 0.45s ease-out; }
+}
 @keyframes pop {
   0% { transform: scale(0.7); }
   55% { transform: scale(1.18); box-shadow: 0 0 0 6px rgba(79, 138, 99, 0.35); }
@@ -360,8 +361,8 @@ textarea.input { field-sizing: content; max-height: 60vh; }
   transition: background-color 0.2s, color 0.2s;
 }
 .tabbar .ico svg { width: 23px; height: 23px; }
-.tabbar button[aria-selected="true"] { color: var(--primary); font-weight: 800; }
-.tabbar button[aria-selected="true"] .ico { color: var(--primary); background: var(--primary-soft); }
+.tabbar button[aria-current="page"] { color: var(--primary); font-weight: 800; }
+.tabbar button[aria-current="page"] .ico { color: var(--primary); background: var(--primary-soft); }
 
 /* ---------- 休息計時、提示 ---------- */
 .rest-bar {
@@ -412,11 +413,20 @@ textarea.input { field-sizing: content; max-height: 60vh; }
   border-radius: 14px;
   font-size: 15px;
   box-shadow: 0 8px 24px rgba(60, 50, 30, 0.25);
-  opacity: 1;
-  translate: 0 0;
-  transition: opacity 0.2s, translate 0.2s;
+  /* 進出最上層的動畫：要一起轉場 display 和 overlay，離場時才不會瞬間消失 */
+  opacity: 0;
+  transition-property: opacity, translate, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
 }
-@starting-style { .toast { opacity: 0; translate: 0 -8px; } }
+.toast.is-open { opacity: 1; }
+@starting-style { .toast.is-open { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .toast { translate: 0 -8px; }
+  .toast.is-open { translate: 0 0; }
+  @starting-style { .toast.is-open { translate: 0 -8px; } }
+}
 
 /* ---------- 體重 ---------- */
 .btn.block { width: 100%; }
@@ -502,7 +512,10 @@ details.card > summary { cursor: pointer; font-weight: 700; min-height: 28px; }
 .dots i.now { outline: 1.5px solid #f2b43c; outline-offset: 1px; }
 .habit-check { width: 40px; height: 40px; border-radius: 50%; border: 2px solid #c9c2b0; background: #fff; color: #fff; font-size: 20px; font-weight: 800; flex: 0 0 auto; cursor: pointer; transition: background-color 0.15s, border-color 0.15s, transform 0.1s; }
 .habit-check:active { transform: scale(0.88); }
-.habit.done .habit-check { background: var(--primary); border-color: var(--primary); animation: pop 0.45s ease-out; }
+.habit.done .habit-check { background: var(--primary); border-color: var(--primary); }
+@media (prefers-reduced-motion: no-preference) {
+  .habit.done .habit-check { animation: pop 0.45s ease-out; }
+}
 .hint { margin: 6px 4px 0; }
 .pick-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .pick { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 20px; cursor: pointer; }
@@ -534,13 +547,30 @@ details.card > summary { cursor: pointer; font-weight: 700; min-height: 28px; }
   background: var(--card);
   color: var(--text);
   box-shadow: 0 20px 60px rgba(40, 30, 10, 0.28);
-  overscroll-behavior: contain;
-  opacity: 1;
-  translate: 0 0;
-  transition: opacity 0.22s, translate 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+  opacity: 0;
+  transition-property: opacity, translate, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.1);
+  transition-behavior: allow-discrete;
 }
-@starting-style { .sheet[open] { opacity: 0; translate: 0 24px; } }
-.sheet::backdrop { background: rgba(31, 42, 36, 0.45); transition: background-color 0.22s; }
+.sheet[open] { opacity: 1; }
+@starting-style { .sheet[open] { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet { translate: 0 24px; }
+  .sheet[open] { translate: 0 0; }
+  @starting-style { .sheet[open] { translate: 0 24px; } }
+}
+/* 背後的頁面不要跟著捲：用 overscroll-behavior，不去改 html 的 overflow（會讓頁面跳動） */
+.sheet:modal { overscroll-behavior: contain; }
+.sheet::backdrop {
+  background: rgba(31, 42, 36, 0);
+  overflow: hidden;              /* 讓 backdrop 變成捲動容器，overscroll-behavior 才有作用 */
+  overscroll-behavior: contain;
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.22s;
+  transition-behavior: allow-discrete;
+}
+.sheet[open]::backdrop { background: rgba(31, 42, 36, 0.45); }
 @starting-style { .sheet[open]::backdrop { background: rgba(31, 42, 36, 0); } }
 @media (min-width: 600px) { .sheet { margin: auto; } }
 .sheet-form { display: flex; flex-direction: column; gap: 12px; padding: 22px 18px 16px; }
@@ -574,11 +604,12 @@ details.card > summary { cursor: pointer; font-weight: 700; min-height: 28px; }
   font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
-  opacity: 1;
-  translate: 0 0;
   transition: opacity 0.25s, translate 0.25s;
 }
-@starting-style { .update-bar { opacity: 0; translate: 0 12px; } }
+@starting-style { .update-bar { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style { .update-bar { translate: 0 12px; } }
+}
 /* 休息計時列也在的時候，往上疊一層 */
 body:has(#rest-bar:not([hidden])) .update-bar { bottom: calc(var(--tabbar-h) + 82px + var(--safe-bottom)); }
 .update-bar button {
@@ -616,16 +647,37 @@ body:has(#rest-bar:not([hidden])) .update-bar { bottom: calc(var(--tabbar-h) + 8
 .install-card { display: flex; align-items: center; gap: 12px; background: #eef6f0; box-shadow: 0 0 0 1px #cfe3d5; }
 .install-card img { width: 52px; height: 52px; border-radius: 14px; flex: none; }
 .install-card .btn { flex: 0 0 auto; }
+.install-status:empty { display: none; }
+.btn[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+
+/* 只給螢幕閱讀器的文字（畫面上看不到） */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 
 /* ---------- 頁面轉場（View Transitions） ---------- */
 .app-header { view-transition-name: app-header; }
 .tabbar { view-transition-name: tabbar; }
+/* 方向用 startViewTransition({ types }) 傳進來，再用 :active-view-transition-type() 對應動畫 */
 @media (prefers-reduced-motion: no-preference) {
-  ::view-transition-group(*) { animation-duration: 0.2s; }
-  html[data-vt="fwd"]::view-transition-old(root) { animation: 0.16s ease-in both vt-out-left; }
-  html[data-vt="fwd"]::view-transition-new(root) { animation: 0.22s ease-out both vt-in-right; }
-  html[data-vt="back"]::view-transition-old(root) { animation: 0.16s ease-in both vt-out-right; }
-  html[data-vt="back"]::view-transition-new(root) { animation: 0.22s ease-out both vt-in-left; }
+  ::view-transition-group(*) { animation-duration: 0.2s; animation-timing-function: ease-out; }
+  html:active-view-transition-type(forward)::view-transition-old(root) { animation: 0.16s ease-in both vt-out-left; }
+  html:active-view-transition-type(forward)::view-transition-new(root) { animation: 0.22s ease-out both vt-in-right; }
+  html:active-view-transition-type(backward)::view-transition-old(root) { animation: 0.16s ease-in both vt-out-right; }
+  html:active-view-transition-type(backward)::view-transition-new(root) { animation: 0.22s ease-out both vt-in-left; }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
 }
 @keyframes vt-out-left { to { opacity: 0; transform: translateX(-28px); } }
 @keyframes vt-out-right { to { opacity: 0; transform: translateX(28px); } }
@@ -633,22 +685,26 @@ body:has(#rest-bar:not([hidden])) .update-bar { bottom: calc(var(--tabbar-h) + 8
 @keyframes vt-in-left { from { opacity: 0; transform: translateX(-28px); } }
 
 /* ---------- 摺疊區塊展開動畫（::details-content） ---------- */
-@supports selector(::details-content) {
-  @media (prefers-reduced-motion: no-preference) {
-    :root { interpolate-size: allow-keywords; }
-    details::details-content {
-      block-size: 0;
-      overflow: clip;
-      overflow-clip-margin: 6px;    /* 不要切到卡片陰影和焦點外框 */
-      transition: block-size 0.25s ease, content-visibility 0.25s allow-discrete;
-    }
-    details[open]::details-content { block-size: auto; }
+/* 不支援的瀏覽器直接展開／收起，不需要備案 */
+details::details-content {
+  interpolate-size: allow-keywords;   /* 讓 block-size 可以轉場到 auto */
+  overflow: clip;
+  overflow-clip-margin: 6px;          /* 不要切到卡片陰影和焦點外框 */
+  contain: layout;                    /* 內容有外距時，避免收合動畫抖動 */
+}
+details:not([open])::details-content { block-size: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  details::details-content {
+    transition-property: block-size, content-visibility, display;
+    transition-duration: 0.25s;
+    transition-timing-function: ease-in-out;
+    transition-behavior: allow-discrete;   /* 收合完才把內容藏起來 */
   }
 }
 
-/* ---------- 減少動態效果 ---------- */
+/* ---------- 減少動態效果：只縮短時間，不移動（位移都放在 no-preference 裡） ---------- */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .sheet, .sheet::backdrop, .toast { transition-duration: 0.1s; }
 }
 
 /* ---------- 很窄的手機（≤ 340px） ---------- */

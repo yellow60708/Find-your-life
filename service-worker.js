@@ -1,10 +1,10 @@
 // 每次改版請一起更新：這裡的 CACHE_NAME、APP_FILES 的 ?v=，以及 index.html 裡 style.css / app.js 的 ?v= 版本號
-var CACHE_NAME = 'find-your-life-v9';
+var CACHE_NAME = 'find-your-life-v10';
 var APP_FILES = [
   './',
   './index.html',
-  './style.css?v=9',
-  './app.js?v=9',
+  './style.css?v=10',
+  './app.js?v=10',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

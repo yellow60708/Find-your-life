@@ -74,33 +74,66 @@
 
   function isTouch() { return Boolean(window.matchMedia && matchMedia('(pointer: coarse)').matches); }
   function reducedMotion() { return Boolean(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  // 按 Enter 送出。中文、注音輸入法選字時按的 Enter 只是確認選字，不能當成送出
+  // （isComposing；舊版 Safari 事件順序有問題，另外檢查 keyCode 229）
+  function onEnter(input, fn) {
+    input.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;
+      fn();
+    });
+  }
 
-  // 提示訊息：支援 Popover API 時放在最上層（對話框打開時也看得到），不支援就用 hidden
+  // 提示訊息：短暫的確認訊息（例如「已儲存」），不放按鈕，2.6 秒後自動消失。
+  // 支援 Popover API 時用 popover="manual" 放在最上層，不支援就用 hidden。
+  // 螢幕閱讀器用 ariaNotify() 唸出來，不支援時寫進一直存在的 live region（#sr-status）。
+  // 對話框開著時先不顯示，等它關掉再出現，免得被對話框蓋住或沒人看到。
   var toastTimer = null;
   var toastEl = $('toast');
+  var srStatus = $('sr-status');
   var popoverOK = typeof toastEl.showPopover === 'function';
+  var pendingToast = null;
   if (popoverOK) toastEl.hidden = false;   // 交給 popover 屬性控制顯示
-  function toast(msg) {
-    toastEl.textContent = msg;
-    if (popoverOK) {
-      try {
-        // 先收再開，確保疊在最新打開的對話框上面
-        if (toastEl.matches(':popover-open')) toastEl.hidePopover();
-        toastEl.showPopover();
-      } catch (e) { /* 元素暫時不在畫面上時略過 */ }
-    } else {
-      toastEl.hidden = false;
+  function modalOpen() { return Boolean(document.querySelector('dialog[open]')); }
+  function announce(msg) {
+    if (typeof document.ariaNotify === 'function') {
+      try { document.ariaNotify(msg); return; } catch (e) { /* 改用 live region */ }
     }
+    srStatus.textContent = '';
+    setTimeout(function () { srStatus.textContent = msg; }, 50);   // 先清空，同樣的訊息才會再唸一次
+  }
+  function hideToast() {
+    toastEl.classList.remove('is-open');
+    if (popoverOK) { try { toastEl.hidePopover(); } catch (e) { /* 已經關了 */ } }
+    else toastEl.hidden = true;
+  }
+  function toast(msg) {
+    if (modalOpen()) { pendingToast = msg; return; }
+    toastEl.textContent = msg;
+    if (!toastEl.classList.contains('is-open')) {
+      if (popoverOK) {
+        try { toastEl.showPopover(); } catch (e) { /* 元素暫時不在畫面上時略過 */ }
+      } else {
+        toastEl.hidden = false;
+      }
+      toastEl.classList.add('is-open');
+    }
+    announce(msg);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
-      if (popoverOK) { try { toastEl.hidePopover(); } catch (e) { /* 已經關了 */ } }
-      else toastEl.hidden = true;
-    }, 2600);
+    toastTimer = setTimeout(hideToast, 2600);
+  }
+  function flushPendingToast() {
+    if (!pendingToast || modalOpen()) return;
+    var m = pendingToast;
+    pendingToast = null;
+    toast(m);
   }
 
   // ---------- 對話框（<dialog>，取代 confirm / alert） ----------
   // sheet({ title, text, body, actions: [{ value, label, cls }] }) → Promise<按下的 value，取消為 ''>
   var dialogOK = typeof window.HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function';
+  var closedByOK = dialogOK && 'closedBy' in HTMLDialogElement.prototype;
   var sheetSeq = 0;
   function sheet(opts) {
     var actions = opts.actions || [{ value: 'ok', label: '知道了', cls: 'primary' }];
@@ -113,22 +146,46 @@
     }
     return new Promise(function (resolve) {
       var titleId = 'sheet-title-' + (++sheetSeq);
-      var dlg = h('dialog', { class: 'sheet', 'aria-labelledby': titleId },
+      // 不加 role="dialog"、aria-modal、焦點陷阱：showModal() 都內建了
+      var dlg = h('dialog', {
+        class: 'sheet',
+        'aria-labelledby': opts.title ? titleId : null,
+        'aria-label': opts.title ? null : (opts.label || '訊息')
+      },
         h('form', { method: 'dialog', class: 'sheet-form' },
-          opts.title ? h('h2', { class: 'sheet-title', id: titleId }, opts.title) : null,
+          // 對話框的主標題用 h1（在對話框裡它是第一個標題）
+          opts.title ? h('h1', { class: 'sheet-title', id: titleId }, opts.title) : null,
           opts.text ? h('p', { class: 'sheet-text' }, opts.text) : null,
           opts.body || null,
           h('div', { class: 'sheet-actions' + (actions.length > 2 ? ' stacked' : '') },
             actions.map(function (a) {
               return h('button', { type: 'submit', class: 'btn ' + (a.cls || ''), value: a.value, autofocus: a.autofocus ? true : null }, a.label);
             }))));
-      dlg.setAttribute('closedby', 'any');   // 新版 Chrome：點背景、返回鍵都能關
-      // 點到背景（對話框本身沒有 padding，所以 target 是 dialog 就代表點在外面）
-      dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(''); });
+      // 點背景就關閉。新版 Chrome 用 closedby="any"；不支援的瀏覽器用座標判斷有沒有點在對話框外面
+      // （不能只看 event.target，點到對話框本身的空白處 target 也是 dialog）
+      dlg.setAttribute('closedby', 'any');
+      if (!closedByOK) {
+        var pressedOutside = false;
+        var outside = function (e) {
+          var r = dlg.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        dlg.addEventListener('pointerdown', function (e) { pressedOutside = outside(e); });
+        // 按下和放開都在外面才關，選文字拖到外面時不會誤關
+        dlg.addEventListener('pointerup', function (e) { if (pressedOutside && outside(e)) dlg.close(''); });
+      }
       dlg.addEventListener('close', function () {
         var v = dlg.returnValue || '';
-        dlg.remove();
+        dlg.returnValue = '';
         resolve(v);
+        // 等離場動畫跑完再移除（支援 overlay 的瀏覽器才有離場動畫，其他會立刻移除）
+        var anims = typeof dlg.getAnimations === 'function' ? dlg.getAnimations({ subtree: true }) : [];
+        var done = function () { dlg.remove(); flushPendingToast(); };
+        if (!anims.length) { done(); return; }
+        Promise.race([
+          Promise.all(anims.map(function (a) { return a.finished.catch(function () {}); })),
+          new Promise(function (r) { setTimeout(r, 600); })
+        ]).then(done);
       });
       document.body.append(dlg);
       dlg.showModal();
@@ -465,11 +522,13 @@
     );
   }
 
-  function workoutCard(w) {
+  // 前幾張卡片在第一個畫面內，不加 content-visibility（會拖慢首次顯示）；後面的才延後排版
+  var CV_FROM = 3;
+  function workoutCard(w, i) {
     var v = volume(w);
     var summary = w.exercises.map(function (e) { return (e.name || '未命名') + ' ' + e.sets.length + '組'; }).join(' · ');
     return h('button', {
-      type: 'button', class: 'card workout-card cv',
+      type: 'button', class: 'card workout-card' + (i >= CV_FROM ? ' cv' : ''),
       onclick: function () { editingWorkoutId = w.id; renderWorkout(); window.scrollTo(0, 0); }
     },
       h('div', { class: 'row between' },
@@ -499,7 +558,7 @@
       renderExercises();
       refreshExerciseNames();
     }
-    nameInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addExercise(); } });
+    onEnter(nameInput, addExercise);
 
     var restButtons = [60, 90, 120, 180].map(function (sec) {
       return h('button', {
@@ -650,7 +709,7 @@
       toast('已記錄 ' + fmtKg(kg) + ' kg' + (prev ? '（較前次 ' + fmtDiff(kg - prev.kg) + '）' : ''));
       renderWeight();
     }
-    kgInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    onEnter(kgInput, submit);
     updateHint();
 
     // 範圍內的資料（舊 → 新）
@@ -970,7 +1029,7 @@
       save();
       renderToday();
     }
-    nameInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    onEnter(nameInput, submit);
     function move(delta) {
       var i = data.habits.indexOf(x), j = i + delta;
       if (j < 0 || j >= data.habits.length) return;
@@ -1045,7 +1104,7 @@
       var again = document.querySelector('#pane-goals .todo-add input');
       if (again) again.focus();
     }
-    todoInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addTodo(); } });
+    onEnter(todoInput, addTodo);
     var todayTodos = data.todos.filter(function (t) { return t.date === ds; }).sort(function (a, b) { return Number(a.done) - Number(b.done) || a.createdAt - b.createdAt; });
     var leftovers = data.todos.filter(function (t) { return t.date < ds && !t.done; }).sort(function (a, b) { return a.date.localeCompare(b.date); });
 
@@ -1117,7 +1176,7 @@
       save();
       renderToday();
     }
-    textInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    onEnter(textInput, submit);
 
     var active = data.goals.filter(function (g) { return !g.done; }).sort(byDue);
     var done = data.goals.filter(function (g) { return g.done; }).sort(function (a, b) { return (b.doneAt || 0) - (a.doneAt || 0); });
@@ -1202,7 +1261,7 @@
       var q = journalQuery.trim().toLowerCase();
       var items = sortedJournal().filter(function (e) { return !q || e.text.toLowerCase().indexOf(q) >= 0 || e.date.indexOf(q) >= 0; });
       list.replaceChildren();
-      if (items.length) items.forEach(function (e) { list.append(entryCard(e)); });
+      if (items.length) items.forEach(function (e, i) { list.append(entryCard(e, i)); });
       else list.append(q ? h('p', { class: 'empty' }, '找不到符合的日記。') : emptyArt('images/empty-journal.webp', '還沒有日記，寫下第一篇吧。'));
     }
     var search = h('input', {
@@ -1226,8 +1285,8 @@
       syncLayer('journal', Boolean(entry), function () { editingEntryId = null; renderJournal(); });
     }
   }
-  function entryCard(e) {
-    return h('div', { class: 'card cv' },
+  function entryCard(e, i) {
+    return h('div', { class: 'card' + (i >= CV_FROM ? ' cv' : '') },
       h('div', { class: 'row between' },
         h('strong', null, fmtDate(e.date)),
         h('div', { class: 'row' },
@@ -1579,25 +1638,50 @@
     requestPersist();            // 安裝後瀏覽器通常會同意持久儲存
     if (currentTab === 'data') renderData();
   });
+  // 優先用 Web Install API（navigator.install），不支援時用 beforeinstallprompt；兩個都沒有就不顯示卡片
+  var webInstallOK = typeof window.Navigator === 'function' && typeof Navigator.prototype.install === 'function';
   function installCard() {
-    if (!installPrompt || isStandalone()) return null;
+    if (isStandalone() || (!webInstallOK && !installPrompt)) return null;
+    var status = h('p', { class: 'small muted install-status', role: 'status', tabindex: '-1' });
+    var btn = h('button', {
+      type: 'button', class: 'btn primary',
+      onclick: function () {
+        // 用 aria-disabled 而不是 disabled，按下後焦點不會掉
+        if (btn.getAttribute('aria-disabled') === 'true') return;
+        var job;
+        if (webInstallOK) {
+          job = navigator.install().then(function () { return 'accepted'; });   // 必須在點擊當下呼叫
+        } else if (installPrompt) {
+          var p = installPrompt;
+          installPrompt = null;     // 每個事件只能用一次，等結果前先清掉
+          job = Promise.resolve(p.prompt()).then(function () { return p.userChoice; }).then(function (c) { return c && c.outcome; });
+        } else {
+          return;
+        }
+        btn.setAttribute('aria-disabled', 'true');
+        var finish = function (text, hide) {
+          status.textContent = text;
+          // 要藏起按鈕前先把焦點移到狀態訊息，焦點才不會跳回頁首
+          if (hide) { status.focus(); btn.hidden = true; }
+          btn.removeAttribute('aria-disabled');
+        };
+        var noMoreTries = function () { return !webInstallOK && !installPrompt; };
+        job.then(function (outcome) {
+          if (outcome === 'accepted') finish('已安裝，可以從主畫面打開 Find Your Life。', true);
+          else finish('沒有安裝。之後也可以從瀏覽器選單「加到主畫面」。', noMoreTries());
+        }, function (err) {
+          if (err && err.name !== 'AbortError') console.error(err);
+          finish(err && err.name === 'AbortError' ? '安裝取消或沒有完成。' : '目前無法安裝，可以從瀏覽器選單「加到主畫面」。', noMoreTries());
+        });
+      }
+    }, '安裝');
     return h('div', { class: 'card install-card' },
       h('img', { src: 'icon-192.png', alt: '', width: 52, height: 52 }),
       h('div', { class: 'grow' },
         h('strong', null, '安裝到主畫面'),
-        h('p', { class: 'small muted' }, '全螢幕開啟、沒網路也能用，紀錄也比較不會被清掉。')),
-      h('button', {
-        type: 'button', class: 'btn primary',
-        onclick: function () {
-          var p = installPrompt;
-          if (!p) return;
-          installPrompt = null;     // 每個事件只能 prompt 一次
-          p.prompt();
-          Promise.resolve(p.userChoice).then(function (choice) {
-            if (choice && choice.outcome !== 'accepted') toast('之後也可以從瀏覽器選單「加到主畫面」');
-          }, function () { /* 使用者關掉 */ }).then(function () { if (currentTab === 'data') renderData(); });
-        }
-      }, '安裝'));
+        h('p', { class: 'small muted' }, '全螢幕開啟、沒網路也能用，紀錄也比較不會被清掉。'),
+        status),
+      btn);
   }
 
   // ---------- 匯出與備份 ----------
@@ -1861,18 +1945,19 @@
 
   // ---------- 頁面轉場（View Transitions API） ----------
   var TAB_ORDER = ['workout', 'weight', 'goals', 'journal', 'data'];
+  // 方向用 types 傳給 CSS 的 :active-view-transition-type(forward | backward)。
+  // 不支援 types 的舊版 Chrome 只做預設的淡入淡出；完全不支援就直接換畫面。
+  var vtTypesOK = typeof window.ViewTransition === 'function' && 'types' in ViewTransition.prototype;
   function withTransition(fn, dir) {
     if (!document.startViewTransition || reducedMotion() || document.visibilityState !== 'visible') { fn(); return; }
-    var root = document.documentElement;
-    root.setAttribute('data-vt', dir || 'fade');
     try {
-      var t = document.startViewTransition(fn);
-      var clean = function () { root.removeAttribute('data-vt'); };
+      var t = vtTypesOK && dir
+        ? document.startViewTransition({ update: fn, types: [dir] })
+        : document.startViewTransition(fn);
       // 快速連點分頁時，前一個轉場會被跳過，ready 會 reject；那是正常情況，不要報錯
       if (t.ready) t.ready.catch(function () {});
-      t.finished.then(clean, clean);
+      if (t.finished) t.finished.catch(function () {});
     } catch (e) {
-      root.removeAttribute('data-vt');
       fn();
     }
   }
@@ -2058,16 +2143,15 @@
       try { localStorage.setItem(TAB_KEY, tab); } catch (e) { /* 忽略 */ }
       Object.keys(panes).forEach(function (k) { $('pane-' + k).hidden = k !== tab; });
       document.querySelectorAll('.tabbar button').forEach(function (b) {
-        var on = b.dataset.tab === tab;
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-        if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+        // 底部列是導覽（nav），不是 tablist：用 aria-current 標目前的頁面
+        if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       });
       renderHeader();
       panes[tab]();
       syncWakeLock();
       window.scrollTo(0, 0);
     }
-    if (animate && from !== tab) withTransition(apply, TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(from) ? 'fwd' : 'back');
+    if (animate && from !== tab) withTransition(apply, TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(from) ? 'forward' : 'backward');
     else apply();
   }
   document.querySelectorAll('.tabbar button').forEach(function (b) {

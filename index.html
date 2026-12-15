@@ -14,7 +14,7 @@
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="images/hero.webp" as="image" type="image/webp" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header class="app-header">
@@ -45,7 +45,9 @@
   <button type="button" id="update-later" class="x" aria-label="稍後再更新">✕</button>
 </div>
 
-<div id="toast" class="toast" role="status" aria-live="polite" popover="manual" hidden></div>
+<div id="toast" class="toast" popover="manual" hidden></div>
+<!-- 提示訊息的螢幕閱讀器備案（不支援 ariaNotify 時）：一開始就要在頁面上 -->
+<p id="sr-status" class="visually-hidden" aria-live="polite"></p>
 
 <nav class="tabbar" aria-label="主選單">
   <button type="button" data-tab="workout"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11"/></svg></span>訓練</button>
@@ -56,6 +58,6 @@
 </nav>
 
 <datalist id="exercise-names"></datalist>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
