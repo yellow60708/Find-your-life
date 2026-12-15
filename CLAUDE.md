@@ -8,7 +8,7 @@
 - 主要在三星手機上使用，所有畫面以手機為主（360px 寬）。
 
 ## 專案概要
-- 純前端 PWA：`index.html`、`app.js`、`style.css`、`service-worker.js`、`manifest.json`，加上 `images/` 和圖示。
+- 純前端 PWA：`index.html`、`js/*.js`、`style.css`、`service-worker.js`、`manifest.json`，加上 `images/` 和圖示。
 - 沒有框架、沒有套件、沒有建置步驟。
 - 線上版：https://yellow60708.github.io/Find-your-life/ ，由 GitHub Pages 從 `main` 自動發佈，push 後約 1 分鐘生效。
 - 分頁（`data-tab` → 函式）：
@@ -18,11 +18,25 @@
   - `journal` 日記 → `renderJournal`
   - `data` 總覽 → `renderData`。包含打卡月曆、成長卡、打卡牆、分享到筆記、備份。
 
-## app.js 結構
-- 整支程式包在一個 IIFE 裡，ES5 寫法。
+## 程式結構（js/）
+- ES5 寫法。各檔案用一般的 `<script>` 依序載入（順序寫在 `index.html`），**共用同一個全域範圍**，沒有 import／打包。
+- 檔案與載入順序：
+  1. `core.js`：小工具、toast、對話框、資料讀寫（一定要第一個）
+  2. `export.js`：匯出純文字（`buildText`）
+  3. `workout.js`：休息計時、訓練
+  4. `weight.js`：體重
+  5. `today.js`：今日（習慣、待辦）、目標
+  6. `journal.js`：日記
+  7. `checkin.js`：打卡月曆、成長卡、打卡牆、彩帶
+  8. `backup.js`：資料保護、安裝卡片、總覽頁（`renderData`）、備份還原
+  9. `platform.js`：返回鍵、螢幕常亮、徽章、轉場、捷徑與分享進來、新版本（`WHATS_NEW`）、分頁同步
+  10. `main.js`：分頁切換與啟動（一定要最後一個）
+- 規則：
+  - 函式只在被呼叫時才找名字，所以檔案之間可以互相呼叫；但**載入時就執行的程式（最外層的 `var x = f()`、`if`）只能用前面檔案的東西**。
+  - 新增最外層的名字前先確認沒重複，也不要取 `name`、`status`、`open`、`close`、`top` 這類瀏覽器內建的全域名稱。
+  - 新增檔案要同時加進 `index.html` 和 `service-worker.js` 的 `APP_FILES`。
 - 用 `h(tag, props, ...children)` 建立 DOM，`append()` 會略過 null。
 - `svgEl()` 建立 SVG 元素，用在體重曲線和進度環。
-- 主要區段依序為：小工具（含 toast、對話框）、資料、匯出（純文字）、休息計時、訓練、體重、今日、目標、日記、打卡、彩帶、資料保護、安裝、匯出與備份、返回鍵、螢幕常亮、徽章、轉場、捷徑與分享進來、新版本、分頁同步、分頁。
 - 確認、提示一律用 `confirmAsk()`／`notice()`／`sheet()`（`<dialog>`，回傳 Promise），不要再用 `confirm()`、`alert()`。
 - 有「編輯畫面」的分頁，render 函式最後要呼叫 `syncLayer(tab, 是否開著, 關閉函式)`，手機返回鍵才會關閉它而不是跳出 App。
 - 訓練編輯畫面開著時會用 Wake Lock 讓螢幕常亮（`syncWakeLock()`）。
@@ -59,14 +73,14 @@
 - 成長卡：累計點亮 1／7／30／100 天，對應 `images/grow-1~4.webp`。
 
 ## 發佈新版本（每次改程式或圖片都要做）
-1. `index.html` 裡的 `style.css?v=N`、`app.js?v=N`，`N` 加 1。
-2. `service-worker.js` 裡的 `CACHE_NAME = 'find-your-life-vN'` 和 `APP_FILES` 的 `?v=N`，改成同一個數字。
+1. `index.html` 裡所有的 `?v=N`（`style.css` 和每個 `js/*.js`），`N` 加 1。
+2. `service-worker.js` 裡的 `CACHE_NAME = 'find-your-life-vN'` 和 `APP_FILES` 裡所有的 `?v=N`，改成同一個數字。（兩個檔案直接把 `?v=舊` 全部取代成 `?v=新`）
 3. 新增的圖片要加進 `APP_FILES`。
-4. 有新功能就在 `app.js` 的 `WHATS_NEW` 加上這一版的說明（`app.js` 的版本號是從 `?v=N` 自動讀的）。
+4. 有新功能就在 `js/platform.js` 的 `WHATS_NEW` 加上這一版的說明（版本號是從 `core.js?v=N` 自動讀的）。
 
 Service Worker 不會自動接手：新版本裝好後畫面下方會出現「有新版本・立即更新」。
 
-目前版本是 **v10**。
+目前版本是 **v11**。
 
 ## 設計
 - 暖色系，變數都在 `style.css` 的 `:root`：
@@ -104,5 +118,4 @@ Service Worker 不會自動接手：新版本裝好後畫面下方會出現「�
 ## 討論過、還沒做的點子
 - 個人紀錄 🏆 和動作進步曲線。
 - 每週回顧卡片。
-- 把 `app.js` 拆成多個檔案。
 - 刻意不做：推播提醒、深色模式。

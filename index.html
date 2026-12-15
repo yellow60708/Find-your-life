@@ -14,7 +14,7 @@
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="images/hero.webp" as="image" type="image/webp" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <header class="app-header">
@@ -58,6 +58,16 @@
 </nav>
 
 <datalist id="exercise-names"></datalist>
-<script src="app.js?v=10"></script>
+<!-- 依序載入，共用同一個全域範圍；core 要第一個、main 要最後一個 -->
+<script src="js/core.js?v=11"></script>
+<script src="js/export.js?v=11"></script>
+<script src="js/workout.js?v=11"></script>
+<script src="js/weight.js?v=11"></script>
+<script src="js/today.js?v=11"></script>
+<script src="js/journal.js?v=11"></script>
+<script src="js/checkin.js?v=11"></script>
+<script src="js/backup.js?v=11"></script>
+<script src="js/platform.js?v=11"></script>
+<script src="js/main.js?v=11"></script>
 </body>
 </html>
