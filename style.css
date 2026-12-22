@@ -22,6 +22,7 @@
   --lv0-bg: #eee8db; --lv0-bd: #e2dbcb;
   --lv1-bg: #cde5d3; --lv1-bd: #8fbf9c;
   --lv2-bg: #4f8a63; --lv2-bd: #2f5e42;
+  --fail-bg: #f8ddd6; --fail-bd: #dd9f92; --fail-text: #a33a28;
 
   color-scheme: light only;   /* 刻意不做深色模式，也不讓瀏覽器自動反色 */
   font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
@@ -291,6 +292,13 @@ textarea.input { field-sizing: content; min-block-size: 3lh; max-height: 60vh; }
 .cal-day.lv1 { color: #2f5e42; }
 .lv2 { background: var(--lv2-bg); border-color: var(--lv2-bd); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12); }
 .cal-day.lv2 { color: #fff; }
+/* 失敗：除了顏色也加上 ✕，不只靠顏色分辨 */
+.fail { position: relative; background: var(--fail-bg); border-color: var(--fail-bd); color: var(--fail-text); }
+.cal-day.fail { color: var(--fail-text); }
+.fail::after { content: "✕" / ""; position: absolute; color: var(--fail-text); font-weight: 800; line-height: 1; }
+.cal-day.fail::after { top: 3px; right: 4px; font-size: 9px; }
+.wall-cell.fail::after { inset: 0; display: grid; place-items: center; font-size: 9px; font-style: normal; }
+.cal-foot .fail-num { color: var(--fail-text); }
 .cal-day.today { outline: 3px solid #f2b43c; outline-offset: 2px; }
 .cal-day.selected:not(.today) { outline: 2px solid var(--muted); outline-offset: 2px; }
 .cal-day:disabled, .wall-cell:disabled { opacity: 0.4; cursor: default; }

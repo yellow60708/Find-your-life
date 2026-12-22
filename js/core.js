@@ -272,7 +272,10 @@ if (!data.habitsInit) {
   });
   try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); } catch (e) { /* 空間不足時下次再存 */ }
 }
-function save() {
+// keepOff：只有手動打卡會傳 true。其他情況代表今天記錄了新東西，之前手動關掉的燈就恢復自動判斷，
+// 不然明天會被算成失敗，而且不能補
+function save(keepOff) {
+  if (keepOff !== true && data.checkins[today()] === 0) delete data.checkins[today()];
   if (data.activeDays.indexOf(today()) < 0) data.activeDays.push(today());
   try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); }
   catch (e) { toast('儲存失敗：瀏覽器空間可能已滿，請先備份'); }
