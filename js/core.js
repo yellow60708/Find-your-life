@@ -27,6 +27,12 @@ var HABIT_COLORS = {
   blue: ['#e1edf8', '#1d5c96'], coral: ['#fbe3da', '#9a4426']
 };
 var HABIT_ICONS = ['📖', '🏃', '🧘', '🌙', '💧', '🥗', '💪', '✍️', '🎸', '🧹', '💊', '🚶', '☀️', '📵', '🙏', '✅'];
+// 「顯示設定」裡可以隱藏的區塊：[在哪一頁, 名稱]
+var VIEW_SECTIONS = {
+  week: ['今日', '最近 7 天打卡'], plant: ['今日', '成長植物'], dots: ['今日', '每個習慣的 7 天紀錄'],
+  todos: ['今日', '今天的待辦'], goals: ['今日', '短期目標'],
+  grow: ['總覽', '成長卡'], wall: ['總覽', '年度打卡牆'], stats: ['總覽', '統計數字']
+};
 var DEFAULT_EXERCISES = ['臥推', '上斜臥推', '深蹲', '硬舉', '肩推', '引體向上', '槓鈴划船', '滑輪下拉', '二頭彎舉', '三頭下壓', '腿推', '腿彎舉', '跑步', '平板支撐'];
 
 function $(id) { return document.getElementById(id); }
@@ -58,6 +64,24 @@ function append(el, child) {
   if (child == null || child === false) return;
   if (Array.isArray(child)) child.forEach(function (c) { append(el, c); });
   else el.append(child);
+}
+
+// 紀錄列表左邊的日期：大大的「幾號」加星期（月份寫在群組標題）
+function dayMark(ds) {
+  return h('span', { class: 'day-mark' }, h('b', null, String(parseDate(ds).getDate())), h('span', null, '週' + WEEKDAYS[parseDate(ds).getDay()]));
+}
+// 依月份分組：每個月一個小標題和一張卡片。items 要先排好序，row(item, i) 回傳一列
+function monthGroups(items, row) {
+  var out = [], card = null, month = '';
+  items.forEach(function (x, i) {
+    if (x.date.slice(0, 7) !== month) {
+      month = x.date.slice(0, 7);
+      card = h('div', { class: 'card log-card' });
+      out.push(h('h3', { class: 'group-title' }, Number(month.slice(0, 4)) + ' 年 ' + Number(month.slice(5)) + ' 月'), card);
+    }
+    card.append(row(x, i));
+  });
+  return h('div', { class: 'month-groups' }, out);
 }
 
 function emptyArt(src, text) {
@@ -246,6 +270,23 @@ function normalize(d) {
       return { id: str(t.id) || uid(), text: str(t.text), date: /^\d{4}-\d{2}-\d{2}$/.test(str(t.date)) ? str(t.date) : today(), done: Boolean(t.done), doneAt: Number(t.doneAt) || null, createdAt: Number(t.createdAt) || 0 };
     }).filter(function (t) { return t.text.trim(); }),
     weightGoal: Number(d.weightGoal) > 0 && Number(d.weightGoal) < 500 ? Math.round(Number(d.weightGoal) * 10) / 10 : null,
+    // 冥想：清單、完成紀錄、連動的習慣（null = 還沒選，'' = 不連動）
+    meditations: arr(d.meditations).map(function (m) {
+      return { id: str(m.id) || uid(), name: str(m.name) || '未命名', createdAt: Number(m.createdAt) || 0 };
+    }),
+    meditationLog: arr(d.meditationLog).filter(function (x) { return x.medId && /^\d{4}-\d{2}-\d{2}$/.test(str(x.date)); }).map(function (x) {
+      return { id: str(x.id) || uid(), medId: str(x.medId), date: str(x.date), createdAt: Number(x.createdAt) || 0, ticked: Boolean(x.ticked) };
+    }),
+    meditationHabit: typeof d.meditationHabit === 'string' ? d.meditationHabit : null,
+    // 顯示設定：習慣的排法、隱藏的區塊；changed = 使用者自己改過（還原備份時才套用）
+    view: (function (v) {
+      v = v && typeof v === 'object' ? v : {};
+      return {
+        habits: ['list', 'grid', 'group'].indexOf(v.habits) >= 0 ? v.habits : 'list',
+        hide: Array.isArray(v.hide) ? v.hide.map(str).filter(function (k, i, a) { return VIEW_SECTIONS[k] && a.indexOf(k) === i; }) : [],
+        changed: Boolean(v.changed)
+      };
+    })(d.view),
     // 有使用 App（新增或修改資料）的日期，給打卡月曆用
     activeDays: Array.isArray(d.activeDays) ? d.activeDays.filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x); }) : [],
     // 手動打卡：{ '2026-12-13': 0 | 1 | 2 }

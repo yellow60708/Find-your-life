@@ -40,24 +40,77 @@ function toggleHabit(x) {
   if (!log.length) delete data.habitLog[ds];
   if (navigator.vibrate) navigator.vibrate(i >= 0 ? 5 : 15);
   save();
-  var after = habitProgress(ds);
-  if (after.total && after.done === after.total && before.done < before.total) {
-    confetti();
-    toast('🎉 今天的習慣全部完成，打卡牆亮綠燈了！');
-  }
+  celebrateHabits(before, ds);
   renderToday();
 }
+function celebrateHabits(before, ds) {
+  var after = habitProgress(ds);
+  if (!after.total || after.done !== after.total || before.done >= before.total) return;
+  confetti();
+  toast('🎉 今天的習慣全部完成，打卡牆亮綠燈了！');
+}
 
-function progressRing(done, total) {
-  var r = 26, c = 2 * Math.PI * r;
-  var pct = total ? done / total : 0;
-  var svg = svgEl('svg', { width: 68, height: 68, viewBox: '0 0 64 64', class: 'ring', role: 'img', 'aria-label': '今天完成 ' + done + ' / ' + total });
-  svg.append(svgEl('circle', { cx: 32, cy: 32, r: r, class: 'ring-bg' }));
-  svg.append(svgEl('circle', { cx: 32, cy: 32, r: r, class: 'ring-fg', 'stroke-dasharray': c.toFixed(1), 'stroke-dashoffset': (c * (1 - pct)).toFixed(1), transform: 'rotate(-90 32 32)' }));
-  var t = svgEl('text', { x: 32, y: 37, 'text-anchor': 'middle', class: 'ring-text' });
-  t.textContent = done + '/' + total;
-  svg.append(t);
-  return svg;
+function isShown(key) { return data.view.hide.indexOf(key) < 0; }
+
+// 最近 7 天的打卡條，點了到總覽看月曆
+function weekStrip(level) {
+  var start = startDate(), todayStr = today(), names = [];
+  var cells = [];
+  for (var i = 6; i >= 0; i--) {
+    var d = new Date(); d.setDate(d.getDate() - i);
+    var ds = dateStr(d), before = ds < start, lv = before ? 0 : level(ds);
+    var cls = before ? 'pre' : isFailed(ds, lv, start) ? 'fail' : 'lv' + lv;
+    names.push(shortDate(ds) + ' ' + (before ? '開始前' : levelName(ds, lv, start)));
+    cells.push(h('span', { class: 'wk' + (ds === todayStr ? ' now' : '') }, WEEKDAYS[d.getDay()], h('b', { class: 'wk-day ' + cls + (ds === todayStr ? ' today' : '') }, String(d.getDate()))));
+  }
+  return h('button', { type: 'button', class: 'card week-strip', 'aria-label': '最近 7 天：' + names.join('、') + '。看月曆', onclick: function () { switchTab('data', true); } }, cells);
+}
+function todayHero(prog, msg, level) {
+  var n = litTotal(level), stage = GROW[growStage(n)];
+  var steps = [];
+  for (var i = 0; i < prog.total; i++) steps.push(h('i', { class: i < prog.done ? 'on' : '' }));
+  return h('div', { class: 'card sand today-hero' },
+    h('div', { class: 'grow' },
+      h('p', { class: 'small muted' }, '今日進度'),
+      h('p', { class: 'hero-num' }, prog.done + '/' + prog.total),
+      h('p', { class: 'small' }, msg),
+      steps.length ? h('div', { class: 'steps', 'aria-hidden': 'true' }, steps) : null),
+    isShown('plant') ? h('div', { class: 'plant' },
+      h('span', { class: 'plant-art' }, h('img', { src: (stage || GROW[0]).img, alt: '', width: 72, height: 91, class: stage ? '' : 'faded' })),
+      h('span', { class: 'small muted' }, (stage ? stage.name : '種子') + ' · ' + n + ' 天')) : null);
+}
+
+// ---------- 顯示設定 ----------
+function openViewSettings() {
+  function changed() { data.view.changed = true; save(true); panes[currentTab](); }
+  var modes = [['list', '清單'], ['grid', '雙欄'], ['group', '分組']];
+  var body = h('div', { class: 'stack' },
+    h('fieldset', { class: 'view-set' },
+      h('legend', null, '習慣的排法'),
+      h('div', { class: 'view-modes' }, modes.map(function (m) {
+        return h('label', { class: 'view-mode' },
+          h('input', { type: 'radio', name: 'habit-mode', value: m[0], checked: data.view.habits === m[0], onchange: function () { data.view.habits = m[0]; changed(); } }),
+          h('span', null, m[1]));
+      })),
+      h('p', { class: 'small muted' }, '分組會把待完成的放前面、已完成的收到下面。')),
+    ['今日', '總覽'].map(function (page) {
+      return h('fieldset', { class: 'view-set' },
+        h('legend', null, page + '頁要顯示的'),
+        Object.keys(VIEW_SECTIONS).filter(function (k) { return VIEW_SECTIONS[k][0] === page; }).map(function (k) {
+          return h('label', { class: 'view-row' },
+            h('span', { class: 'grow' }, VIEW_SECTIONS[k][1]),
+            h('input', {
+              type: 'checkbox', class: 'check', checked: isShown(k),
+              onchange: function (e) {
+                data.view.hide = data.view.hide.filter(function (x) { return x !== k; });
+                if (!e.target.checked) data.view.hide.push(k);
+                changed();
+              }
+            }));
+        }));
+    }),
+    h('p', { class: 'small muted' }, '隱藏只是不顯示，紀錄不會刪除。'));
+  return sheet({ title: '顯示設定', body: body, actions: [{ value: 'ok', label: '完成', cls: 'primary' }] });
 }
 
 function habitRow(x, ds, active) {
@@ -77,7 +130,7 @@ function habitRow(x, ds, active) {
       h('span', { class: 'habit-body' },
         h('span', { class: 'habit-name' }, x.name),
         h('span', { class: 'habit-meta' },
-          h('span', { class: 'dots', 'aria-hidden': 'true' }, dots),
+          isShown('dots') ? h('span', { class: 'dots', 'aria-hidden': 'true' }, dots) : null,
           active ? (streak ? h('span', { class: 'small muted' }, '連續 ' + streak + ' 天') : null) : h('span', { class: 'small muted' }, '今天休息')))),
     active ? h('button', {
       type: 'button', class: 'habit-check', 'aria-pressed': done ? 'true' : 'false', 'aria-label': (done ? '取消完成：' : '完成：') + x.name,
@@ -176,6 +229,20 @@ function todoRow(t, isOld) {
     }, '✕'));
 }
 
+// 三種排法：清單（位置固定）、雙欄、分組（待完成在前）
+function habitLists(active, resting, ds) {
+  function rows(list, on) { return list.map(function (x) { return habitRow(x, ds, on); }); }
+  if (data.view.habits !== 'group') {
+    return h('div', { class: data.view.habits === 'grid' ? 'habit-grid' : 'card habit-list' }, rows(active, true), rows(resting, false));
+  }
+  var todo = active.filter(function (x) { return !habitDone(x, ds); });
+  var done = active.filter(function (x) { return habitDone(x, ds); });
+  function group(name, list, on) {
+    return list.length ? [h('h3', { class: 'group-title' }, name + ' · ' + list.length), h('div', { class: 'card habit-list' }, rows(list, on))] : null;
+  }
+  return h('div', { class: 'habit-groups' }, group('待完成', todo, true), group('已完成', done, true), group('今天休息', resting, false));
+}
+
 function renderToday() {
   var root = $('pane-goals');
   root.replaceChildren();
@@ -207,30 +274,28 @@ function renderToday() {
     h('summary', null, '🎯 短期目標 · ' + goalsActive + ' 個進行中'),
     goalsSection());
 
+  var level = makeLevelFn();
   append(root, [
     habitEditor(),
-    h('div', { class: 'card today-card' },
-      progressRing(prog.done, prog.total),
-      h('div', { class: 'grow' },
-        h('strong', { class: 'today-title' }, '今天'),
-        h('p', { class: 'small muted' }, msg))),
+    isShown('week') ? weekStrip(level) : null,
+    todayHero(prog, msg, level),
     h('div', { class: 'row between section-row' },
       h('h2', { class: 'section-title' }, '每日習慣'),
       h('button', { type: 'button', class: 'btn small', onclick: function () { editingHabitId = 'new'; renderToday(); window.scrollTo(0, 0); } }, '＋ 新增習慣')),
     data.habits.length
-      ? h('div', { class: 'habit-list' }, active.map(function (x) { return habitRow(x, ds, true); }), resting.map(function (x) { return habitRow(x, ds, false); }))
+      ? habitLists(active, resting, ds)
       : h('p', { class: 'empty' }, '新增一個每天想做到的習慣吧，例如看書、運動、早睡。'),
-    h('p', { class: 'small muted hint' }, '點右邊的圓圈打勾；點習慣名稱可以修改、調整順序或設定哪幾天做。'),
-    h('h2', { class: 'section-title' }, '今天的待辦'),
-    h('div', { class: 'card stack' },
+    h('p', { class: 'small muted hint' }, '點名稱可以修改或調整順序。'),
+    isShown('todos') ? h('h2', { class: 'section-title' }, '今天的待辦') : null,
+    isShown('todos') ? h('div', { class: 'card stack' },
       h('div', { class: 'row gap todo-add' }, todoInput, h('button', { type: 'button', class: 'btn primary', 'aria-label': '新增待辦', onclick: addTodo }, '＋')),
       todayTodos.length ? h('div', null, todayTodos.map(function (t) { return todoRow(t, false); })) : h('p', { class: 'small muted' }, '只有今天要做的雜事放這裡，不會變成每天的習慣。'),
       leftovers.length ? h('div', { class: 'leftovers' },
         h('div', { class: 'row between' },
           h('span', { class: 'small' }, '之前沒做完 · ' + leftovers.length),
           h('button', { type: 'button', class: 'btn small', onclick: function () { leftovers.forEach(function (t) { t.date = ds; }); save(); renderToday(); } }, '全部搬到今天')),
-        leftovers.map(function (t) { return todoRow(t, true); })) : null),
-    goals
+        leftovers.map(function (t) { return todoRow(t, true); })) : null) : null,
+    isShown('goals') ? goals : null
   ]);
   if (currentTab === 'goals') {
     syncLayer('goals', Boolean(editingHabitId || editingGoalId), function () {

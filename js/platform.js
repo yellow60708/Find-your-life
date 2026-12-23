@@ -113,7 +113,7 @@ function updateAppBadge() {
 }
 
 // ---------- 頁面轉場（View Transitions API） ----------
-var TAB_ORDER = ['workout', 'weight', 'goals', 'journal', 'data'];
+var TAB_ORDER = ['workout', 'weight', 'goals', 'meditation', 'journal', 'data'];
 // 方向用 types 傳給 CSS 的 :active-view-transition-type(forward | backward)。
 // 不支援 types 的舊版 Chrome 只做預設的淡入淡出；完全不支援就直接換畫面。
 var vtTypesOK = typeof window.ViewTransition === 'function' && 'types' in ViewTransition.prototype;
@@ -214,6 +214,13 @@ function openShareSheet(text) {
 // ---------- 新版本：提示更新，更新後說明新功能 ----------
 // 有新功能時，在這裡加上這一版的說明（版本號是從 <script src="…?v=N"> 自動讀的）
 var WHATS_NEW = {
+  13: [
+    '「今日」換新樣子：最近 7 天打卡、進度和你的植物放在最上面',
+    '訓練、體重、日記、總覽也換了版面，訓練和日記依月份分組',
+    '新增「冥想」分頁：記下第幾個冥想、完成第幾次',
+    '完成冥想時，「今日」的冥想習慣會自動打勾（可以改連動或關掉）',
+    '右上角「顯示設定」：習慣可以選清單、雙欄或分組，不想看的區塊可以隱藏'
+  ],
   12: [
     '打卡多了「失敗」：過了當天還沒打卡，那天就會變成紅色 ✕',
     '過去的日子不能補打卡，也不能修改，只能點開來看',

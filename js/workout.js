@@ -127,33 +127,36 @@ function workoutHome() {
   var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
   var thisWeek = list.filter(function (w) { return w.date >= dateStr(monday); }).length;
   return h('div', null,
-    h('div', { class: 'card hero' },
+    h('div', { class: 'card sand hero' },
       h('div', { class: 'hero-art' },
-        h('div', null, h('div', { class: 'muted small' }, '本週訓練'), h('div', { class: 'big' }, thisWeek + ' 次'))),
+        h('div', null,
+          h('p', { class: 'muted small' }, '本週訓練'),
+          h('p', { class: 'hero-num' }, thisWeek + ' 次'),
+          list.length ? h('p', { class: 'small' }, '上次 ' + shortDate(list[0].date)) : null)),
       h('div', { class: 'row gap wrap' },
         h('button', { type: 'button', class: 'btn primary', onclick: function () { startWorkout(null); } }, '＋ 開始新訓練'),
         list.length ? h('button', { type: 'button', class: 'btn', onclick: function () { startWorkout(list[0]); } }, '照上次練') : null)),
     h('h2', { class: 'section-title' }, '訓練紀錄'),
     list.length
-      ? h('div', { class: 'stack' }, list.map(workoutCard))
+      ? monthGroups(list, workoutCard)
       : h('p', { class: 'empty' }, '還沒有訓練紀錄，開始第一次吧！')
   );
 }
 
-// 前幾張卡片在第一個畫面內，不加 content-visibility（會拖慢首次顯示）；後面的才延後排版
+// 前幾筆在第一個畫面內，不加 content-visibility（會拖慢首次顯示）；後面的才延後排版
 var CV_FROM = 3;
 function workoutCard(w, i) {
   var v = volume(w);
   var summary = w.exercises.map(function (e) { return (e.name || '未命名') + ' ' + e.sets.length + '組'; }).join(' · ');
   return h('button', {
-    type: 'button', class: 'card workout-card' + (i >= CV_FROM ? ' cv' : ''),
+    type: 'button', class: 'log-row' + (i >= CV_FROM ? ' cv' : ''), 'aria-label': workoutTitle(w) + '，' + (summary || '沒有動作') + (v ? '，' + v + ' 公斤' : ''),
     onclick: function () { editingWorkoutId = w.id; renderWorkout(); window.scrollTo(0, 0); }
   },
-    h('div', { class: 'row between' },
-      h('strong', null, fmtDate(w.date)),
-      v ? h('span', { class: 'badge' }, v + ' kg') : null),
-    w.title.trim() ? h('div', { class: 'card-title' }, w.title) : null,
-    h('div', { class: 'muted small' }, summary || '（沒有動作）'));
+    dayMark(w.date),
+    h('span', { class: 'log-body' },
+      h('span', { class: 'log-title' }, w.title.trim() || '訓練'),
+      h('span', { class: 'muted small' }, summary || '（沒有動作）')),
+    v ? h('span', { class: 'badge' }, v + ' kg') : null);
 }
 
 function workoutEditor(w) {
@@ -180,7 +183,7 @@ function workoutEditor(w) {
 
   var restButtons = [60, 90, 120, 180].map(function (sec) {
     return h('button', {
-      type: 'button', class: 'btn small' + (sec === restSeconds ? ' active' : ''),
+      type: 'button', class: 'seg-btn' + (sec === restSeconds ? ' active' : ''),
       onclick: function (e) {
         restButtons.forEach(function (b) { b.classList.remove('active'); });
         e.currentTarget.classList.add('active');
@@ -196,9 +199,9 @@ function workoutEditor(w) {
     h('div', { class: 'row gap' },
       h('input', { class: 'input', type: 'date', value: w.date, 'aria-label': '訓練日期', onchange: function (e) { w.date = e.target.value || today(); save(); } }),
       h('input', { class: 'input grow', placeholder: '訓練名稱（例如：胸推日）', value: w.title, oninput: function (e) { w.title = e.target.value; save(); } })),
-    h('div', { class: 'row gap wrap rest-row' },
+    h('div', { class: 'card sand rest-row' },
       h('span', { class: 'muted small' }, '休息計時（勾選一組會自動開始）'),
-      restButtons),
+      h('div', { class: 'seg' }, restButtons)),
     exList,
     h('div', { class: 'row gap' }, nameInput, h('button', { type: 'button', class: 'btn', onclick: addExercise }, '加入')),
     h('textarea', { class: 'input', rows: 3, placeholder: '備註：狀態、感受、下次調整…', value: w.note, oninput: function (e) { w.note = e.target.value; save(); } }),
@@ -250,7 +253,7 @@ function exerciseCard(w, ex, rerender) {
 
   return h('div', { class: 'card' },
     h('div', { class: 'row between' },
-      h('strong', null, ex.name || '未命名動作'),
+      h('strong', { class: 'ex-name' }, ex.name || '未命名動作'),
       h('button', {
         type: 'button', class: 'link danger-text',
         onclick: function () {

@@ -4,7 +4,7 @@
 'use strict';
 
 // ---------- 分頁 ----------
-var panes = { workout: renderWorkout, weight: renderWeight, goals: renderToday, journal: renderJournal, data: renderData };
+var panes = { workout: renderWorkout, weight: renderWeight, goals: renderToday, meditation: renderMeditation, journal: renderJournal, data: renderData };
 var currentTab = localStorage.getItem(TAB_KEY);
 if (!panes[currentTab]) currentTab = 'workout';
 var renderedDay = today();
@@ -12,7 +12,7 @@ var renderedDay = today();
 function renderHeader() {
   $('today-label').textContent = new Date().toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }) + ' · Find Your Life';
 }
-var TAB_TITLES = { workout: '訓練', weight: '體重', goals: '今日', journal: '日記', data: '總覽' };
+var TAB_TITLES = { workout: '訓練', weight: '體重', goals: '今日', meditation: '冥想', journal: '日記', data: '總覽' };
 function switchTab(tab, animate) {
   var from = currentTab;
   // 離開有編輯畫面的分頁時，把返回鍵紀錄收掉（編輯狀態保留，回來會再加上）
@@ -26,6 +26,8 @@ function switchTab(tab, animate) {
       // 底部列是導覽（nav），不是 tablist：用 aria-current 標目前的頁面
       if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
+    // 顯示設定只影響「今日」和「總覽」
+    $('view-btn').hidden = tab !== 'goals' && tab !== 'data';
     renderHeader();
     panes[tab]();
     syncWakeLock();
@@ -37,6 +39,7 @@ function switchTab(tab, animate) {
 document.querySelectorAll('.tabbar button').forEach(function (b) {
   b.addEventListener('click', function () { switchTab(b.dataset.tab, true); });
 });
+$('view-btn').addEventListener('click', openViewSettings);
 // App 長時間開著跨過午夜時，回到前景就更新日期；也順便檢查新版本、重新要求螢幕常亮
 document.addEventListener('visibilitychange', function () {
   syncWakeLock();

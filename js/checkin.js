@@ -30,6 +30,7 @@ function dayActivity(ds) {
     journal: data.journal.filter(function (e) { return e.date === ds; }).length,
     weight: (data.weights.find(function (x) { return x.date === ds; }) || {}).kg,
     habits: habitProgress(ds),
+    meditations: medLogOn(ds).length,
     goalsAdded: data.goals.filter(function (g) { return tsDate(g.createdAt) === ds; }).length,
     goalsDone: data.goals.filter(function (g) { return g.done && tsDate(g.doneAt) === ds; }).length
   };
@@ -51,6 +52,7 @@ function makeLevelFn() {
   data.journal.forEach(function (e) { if (countsFor(e)) used.add(e.date); });
   data.weights.forEach(function (x) { if (countsFor(x)) used.add(x.date); });
   data.todos.forEach(function (t) { if (t.done && t.doneAt) used.add(tsDate(t.doneAt)); });
+  data.meditationLog.forEach(function (x) { used.add(x.date); });
   Object.keys(data.habitLog).forEach(function (ds) {
     if (!data.habitLog[ds].length) return;
     used.add(ds);
@@ -74,6 +76,7 @@ function startDate() {
   data.goals.forEach(function (g) { consider(tsDate(g.createdAt)); });
   Object.keys(data.checkins).forEach(function (k) { if (data.checkins[k]) consider(k); });
   Object.keys(data.habitLog).forEach(consider);
+  data.meditationLog.forEach(function (x) { consider(x.date); });
   data.todos.forEach(function (t) { if (t.done) consider(tsDate(t.doneAt)); });
   return first < MIN_DATE ? MIN_DATE : first;
 }
@@ -158,6 +161,7 @@ function calendarCard(level) {
   if (act.journal) parts.push('日記 ' + act.journal + ' 篇');
   if (act.weight) parts.push('體重 ' + act.weight + ' kg');
   if (act.habits.done) parts.push('習慣 ' + act.habits.done + '/' + act.habits.total);
+  if (act.meditations) parts.push('冥想 ' + act.meditations + ' 次');
   if (act.goalsAdded) parts.push('新增目標 ' + act.goalsAdded + ' 個');
   if (act.goalsDone) parts.push('完成目標 ' + act.goalsDone + ' 個');
 
@@ -184,10 +188,13 @@ function growCard(level) {
   var idx = growStage(n);
   var nextG = GROW[idx + 1];
   var cur = idx >= 0 ? GROW[idx] : null;
-  return h('div', { class: 'grow-card' },
-    h('img', { src: (cur || GROW[0]).img, alt: cur ? cur.name : '還沒發芽', class: 'grow-img' + (cur ? '' : ' faded'), width: 64, height: 81 }),
+  return h('div', { class: 'card sand page-hero' },
+    h('div', { class: 'plant' },
+      h('span', { class: 'plant-art' }, h('img', { src: (cur || GROW[0]).img, alt: '', class: cur ? '' : 'faded', width: 72, height: 91 })),
+      h('span', { class: 'small muted' }, cur ? cur.name : '種子')),
     h('div', { class: 'grow' },
-      h('div', null, h('strong', null, cur ? cur.name : '種子'), h('span', { class: 'muted small' }, ' · 累計點亮 ' + n + ' 天')),
+      h('p', { class: 'small muted' }, '累計點亮'),
+      h('p', { class: 'hero-num' }, n + ' 天'),
       h('div', { class: 'grow-steps' }, GROW.map(function (g, i) {
         return h('span', { class: 'grow-step' + (i <= idx ? ' on' : '') }, g.at + ' 天');
       })),

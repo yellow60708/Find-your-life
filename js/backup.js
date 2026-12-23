@@ -18,7 +18,7 @@ function requestPersist() {
   });
 }
 function hasAnyData() {
-  return data.workouts.length + data.goals.length + data.journal.length + data.weights.length + data.todos.length + Object.keys(data.habitLog).length > 0;
+  return data.workouts.length + data.goals.length + data.journal.length + data.weights.length + data.todos.length + data.meditations.length + Object.keys(data.habitLog).length > 0;
 }
 function lastBackupAt() { return Number(localStorage.getItem(BACKUP_KEY)) || 0; }
 function daysSince(ts) { return Math.floor((Date.now() - ts) / 86400000); }
@@ -141,6 +141,7 @@ function renderData() {
     h('option', { value: 'workouts' }, '只有訓練紀錄'),
     h('option', { value: 'goals' }, '只有目標'),
     h('option', { value: 'weights' }, '只有體重'),
+    h('option', { value: 'meditation' }, '只有冥想'),
     h('option', { value: 'journal' }, '只有日記'));
   var fileInput = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', hidden: true, onchange: function (e) { restoreBackup(e.target); } });
   function stat(n, label) { return h('div', { class: 'stat' }, h('b', null, String(n)), h('span', { class: 'muted small' }, label)); }
@@ -151,13 +152,14 @@ function renderData() {
   append(root, [
     backupBanner(),
     installCard(),
+    isShown('grow') ? growCard(level) : null,
     calendarCard(level),
-    h('div', { class: 'card' }, growCard(level)),
-    wallCard(level),
-    h('div', { class: 'card stat-grid' },
+    isShown('wall') ? wallCard(level) : null,
+    isShown('stats') ? h('div', { class: 'card stat-grid' },
       stat(data.workouts.length, '次訓練'),
-      stat(data.habits.length, '個每日習慣'),
-      stat(data.journal.length, '篇日記')),
+      stat(data.meditationLog.length, '次冥想'),
+      stat(data.habits.length, '個習慣'),
+      stat(data.journal.length, '篇日記')) : null,
     h('h2', { class: 'section-title' }, '分享到筆記'),
     h('div', { class: 'card stack' },
       h('p', { class: 'muted small' }, '手機上會開啟分享選單，選 Samsung Notes 即可；電腦上會複製到剪貼簿。單次訓練和日記也能各自分享。'),
@@ -243,7 +245,8 @@ function restoreBackup(input) {
     var when = Date.parse(b.exportedAt);
     var summary = [
       incoming.workouts.length + ' 次訓練', incoming.weights.length + ' 筆體重', incoming.journal.length + ' 篇日記',
-      incoming.goals.length + ' 個目標', incoming.habits.length + ' 個習慣', incoming.todos.length + ' 個待辦'
+      incoming.goals.length + ' 個目標', incoming.habits.length + ' 個習慣', incoming.todos.length + ' 個待辦',
+      incoming.meditationLog.length + ' 次冥想'
     ].join('、');
     sheet({
       title: '從備份還原？',
@@ -263,7 +266,7 @@ function restoreBackup(input) {
 }
 function mergeBackup(incoming) {
   var added = 0;
-  ['workouts', 'goals', 'journal', 'habits', 'todos'].forEach(function (k) {
+  ['workouts', 'goals', 'journal', 'habits', 'todos', 'meditations', 'meditationLog'].forEach(function (k) {
     var map = new Map(data[k].map(function (x) { return [x.id, x]; }));
     incoming[k].forEach(function (x) { if (!map.has(x.id)) added++; map.set(x.id, x); });
     data[k] = Array.from(map.values());
@@ -275,6 +278,8 @@ function mergeBackup(incoming) {
   Object.keys(incoming.habitLog).forEach(function (k) {
     data.habitLog[k] = Array.from(new Set((data.habitLog[k] || []).concat(incoming.habitLog[k])));
   });
+  if (data.meditationHabit === null) data.meditationHabit = incoming.meditationHabit;
+  if (incoming.view.changed) data.view = incoming.view;
   data.habitsInit = true;
   data.activeDays = Array.from(new Set(data.activeDays.concat(incoming.activeDays)));
   Object.assign(data.checkins, incoming.checkins);

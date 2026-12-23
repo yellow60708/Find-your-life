@@ -65,6 +65,12 @@ function buildText(scope) {
     if (data.weightGoal) parts.push('目標 ' + data.weightGoal + ' kg');
     parts.push(wl.length ? wl.map(function (x) { return x.date + '  ' + x.kg + ' kg'; }).join('\n') : '（無）');
   }
+  if (all || scope === 'meditation') {
+    parts.push('', '【冥想】共 ' + data.meditationLog.length + ' 次');
+    parts.push(data.meditations.length ? data.meditations.map(function (m, i) {
+      return '第 ' + (i + 1) + ' 個 ' + m.name + '：' + medCount(m.id) + ' 次';
+    }).join('\n') : '（無）');
+  }
   if (all || scope === 'journal') {
     var js = sortedJournal();
     parts.push('', '【日記】');

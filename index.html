@@ -14,13 +14,17 @@
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="images/hero.webp" as="image" type="image/webp" fetchpriority="high">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="preload" href="fonts/title-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header class="app-header">
   <div class="app-header-inner">
-    <h1 id="page-title">訓練</h1>
-    <p id="today-label"></p>
+    <div class="grow">
+      <p id="today-label"></p>
+      <h1 id="page-title">訓練</h1>
+    </div>
+    <button type="button" id="view-btn" class="view-btn" aria-label="顯示設定" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
   </div>
 </header>
 
@@ -28,6 +32,7 @@
   <section id="pane-workout" class="pane" aria-label="訓練"></section>
   <section id="pane-weight" class="pane" aria-label="體重" hidden></section>
   <section id="pane-goals" class="pane" aria-label="今日" hidden></section>
+  <section id="pane-meditation" class="pane" aria-label="冥想" hidden></section>
   <section id="pane-journal" class="pane" aria-label="日記" hidden></section>
   <section id="pane-data" class="pane" aria-label="匯出與備份" hidden></section>
 </main>
@@ -53,21 +58,23 @@
   <button type="button" data-tab="workout"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11"/></svg></span>訓練</button>
   <button type="button" data-tab="weight"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M8 10.5a5 5 0 0 1 8 0"/><path d="M12 10.5l1.5-2"/></svg></span>體重</button>
   <button type="button" data-tab="goals"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5l1.8 1.8L9 5M4 12.5l1.8 1.8L9 11M4 18.5l1.8 1.8L9 17M13 7h7M13 13h7M13 19h7"/></svg></span>今日</button>
+  <button type="button" data-tab="meditation"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.4"/><path d="M12 10.5v4M12 10.5c-2.6 0-3.8 2-5 5M12 10.5c2.6 0 3.8 2 5 5M4 19.5c2.5-3.4 13.5-3.4 16 0M4 19.5c4 1.4 12 1.4 16 0"/></svg></span>冥想</button>
   <button type="button" data-tab="journal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v14H7.5A2.5 2.5 0 0 0 5 19.5z"/><path d="M5 19.5A2.5 2.5 0 0 0 7.5 22H19v-5"/><path d="M9 7.5h6M9 11h4"/></svg></span>日記</button>
   <button type="button" data-tab="data"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg></span>總覽</button>
 </nav>
 
 <datalist id="exercise-names"></datalist>
 <!-- 依序載入，共用同一個全域範圍；core 要第一個、main 要最後一個 -->
-<script src="js/core.js?v=12"></script>
-<script src="js/export.js?v=12"></script>
-<script src="js/workout.js?v=12"></script>
-<script src="js/weight.js?v=12"></script>
-<script src="js/today.js?v=12"></script>
-<script src="js/journal.js?v=12"></script>
-<script src="js/checkin.js?v=12"></script>
-<script src="js/backup.js?v=12"></script>
-<script src="js/platform.js?v=12"></script>
-<script src="js/main.js?v=12"></script>
+<script src="js/core.js?v=13"></script>
+<script src="js/export.js?v=13"></script>
+<script src="js/workout.js?v=13"></script>
+<script src="js/weight.js?v=13"></script>
+<script src="js/today.js?v=13"></script>
+<script src="js/meditation.js?v=13"></script>
+<script src="js/journal.js?v=13"></script>
+<script src="js/checkin.js?v=13"></script>
+<script src="js/backup.js?v=13"></script>
+<script src="js/platform.js?v=13"></script>
+<script src="js/main.js?v=13"></script>
 </body>
 </html>

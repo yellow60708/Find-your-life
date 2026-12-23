@@ -63,11 +63,9 @@ function renderWeight() {
   var pts = list.filter(function (x) { return x.date >= fromDate; }).reverse();
   var rangeLabel = { 30: '近 1 個月', 90: '近 3 個月', 365: '近 1 年', 0: '全部' }[weightRange];
 
-  function stat(value, label) { return h('div', { class: 'stat' }, h('b', null, value), h('span', { class: 'muted small' }, label)); }
-  var change = pts.length >= 2 ? fmtDiff(pts[pts.length - 1].kg - pts[0].kg) : '–';
-  var goalStat = '–', goalLabel = '目標體重';
+  var change = pts.length >= 2 ? rangeLabel + ' ' + fmtDiff(pts[pts.length - 1].kg - pts[0].kg) + ' kg' : '';
+  var goalLabel = '';
   if (data.weightGoal) {
-    goalStat = fmtKg(data.weightGoal);
     if (latest) {
       var gap = Math.round((latest.kg - data.weightGoal) * 10) / 10;
       goalLabel = gap === 0 ? '已達成 🎉' : '還差 ' + Math.abs(gap).toFixed(1) + ' kg';
@@ -76,7 +74,7 @@ function renderWeight() {
 
   var rangeButtons = [[30, '1 個月'], [90, '3 個月'], [365, '1 年'], [0, '全部']].map(function (r) {
     return h('button', {
-      type: 'button', class: 'btn small' + (weightRange === r[0] ? ' active' : ''), 'aria-pressed': weightRange === r[0] ? 'true' : 'false',
+      type: 'button', class: 'seg-btn' + (weightRange === r[0] ? ' active' : ''), 'aria-pressed': weightRange === r[0] ? 'true' : 'false',
       onclick: function () { weightRange = r[0]; weightPick = null; renderWeight(); }
     }, r[1]);
   });
@@ -97,6 +95,14 @@ function renderWeight() {
   }
 
   append(root, [
+    latest ? h('div', { class: 'card sand page-hero' },
+      h('div', { class: 'grow' },
+        h('p', { class: 'small muted' }, '最近一次 ' + shortDate(latest.date)),
+        h('p', { class: 'hero-num' }, fmtKg(latest.kg) + ' kg'),
+        list[1] ? h('p', { class: 'small' }, '較前次 ' + fmtDiff(latest.kg - list[1].kg) + ' kg') : null),
+      data.weightGoal ? h('div', { class: 'hero-side' },
+        h('p', { class: 'small muted' }, '目標 ' + fmtKg(data.weightGoal) + ' kg'),
+        h('p', { class: 'small' }, h('strong', null, goalLabel))) : null) : null,
     h('div', { class: 'card stack' },
       h('strong', null, '記錄體重'),
       h('div', { class: 'row gap' },
@@ -104,13 +110,9 @@ function renderWeight() {
         h('div', { class: 'row gap-xs grow kg-field' }, kgInput, h('span', { class: 'muted' }, 'kg'))),
       h('button', { type: 'button', class: 'btn primary block', onclick: submit }, '記錄'),
       hint),
-    h('div', { class: 'card stat-grid' },
-      stat(latest ? fmtKg(latest.kg) : '–', latest ? '目前（' + shortDate(latest.date) + '）' : '目前'),
-      stat(change, rangeLabel + '變化'),
-      stat(goalStat, goalLabel)),
     h('div', { class: 'card stack' },
-      h('div', { class: 'row between' }, h('strong', null, '體重曲線'), h('span', { class: 'muted small' }, pts.length + ' 筆')),
-      h('div', { class: 'row gap-xs seg' }, rangeButtons),
+      h('div', { class: 'row between' }, h('strong', null, '體重曲線'), h('span', { class: 'muted small' }, change || pts.length + ' 筆')),
+      h('div', { class: 'seg' }, rangeButtons),
       pts.length ? readout : null,
       pts.length >= 2 ? chartBox : (list.length ? h('p', { class: 'empty' }, pts.length ? '再記錄一天就會出現曲線。' : '這段期間沒有紀錄，換個範圍看看。') : emptyArt('images/empty-weight.webp', '還沒有體重紀錄，先記下今天的體重吧！'))),
     h('details', { class: 'card' },

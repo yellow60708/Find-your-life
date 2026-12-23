@@ -37,12 +37,12 @@ function renderJournal() {
     renderJournal();
   }
 
-  var list = h('div', { class: 'stack' });
+  var list = h('div', { class: 'journal-list' });
   function renderList() {
     var q = journalQuery.trim().toLowerCase();
     var items = sortedJournal().filter(function (e) { return !q || e.text.toLowerCase().indexOf(q) >= 0 || e.date.indexOf(q) >= 0; });
     list.replaceChildren();
-    if (items.length) items.forEach(function (e, i) { list.append(entryCard(e, i)); });
+    if (items.length) list.append(monthGroups(items, entryRow));
     else list.append(q ? h('p', { class: 'empty' }, '找不到符合的日記。') : emptyArt('images/empty-journal.webp', '還沒有日記，寫下第一篇吧。'));
   }
   var search = h('input', {
@@ -52,7 +52,7 @@ function renderJournal() {
   renderList();
 
   append(root, [
-    h('div', { class: 'card stack' },
+    h('div', { class: 'card sand stack' },
       h('div', { class: 'row between gap' }, dateInput, entry ? h('span', { class: 'badge' }, '編輯中') : null),
       body,
       h('div', { class: 'row gap' },
@@ -66,15 +66,17 @@ function renderJournal() {
     syncLayer('journal', Boolean(entry), function () { editingEntryId = null; renderJournal(); });
   }
 }
-function entryCard(e, i) {
-  return h('div', { class: 'card' + (i >= CV_FROM ? ' cv' : '') },
-    h('div', { class: 'row between' },
-      h('strong', null, fmtDate(e.date)),
-      h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'link', onclick: function () { shareText(fmtDate(e.date) + ' 日記', journalText(e)); } }, '分享'),
-        h('button', { type: 'button', class: 'link', onclick: function () { editingEntryId = e.id; renderJournal(); window.scrollTo(0, 0); } }, '編輯'),
+function entryRow(e, i) {
+  var when = '（' + fmtDate(e.date) + '）';
+  return h('article', { class: 'log-row' + (i >= CV_FROM ? ' cv' : ''), 'aria-label': fmtDate(e.date) + ' 的日記' },
+    dayMark(e.date),
+    h('div', { class: 'log-body' },
+      h('p', { class: 'journal-body' }, e.text),
+      h('div', { class: 'row log-actions' },
+        h('button', { type: 'button', class: 'link', 'aria-label': '分享' + when, onclick: function () { shareText(fmtDate(e.date) + ' 日記', journalText(e)); } }, '分享'),
+        h('button', { type: 'button', class: 'link', 'aria-label': '編輯' + when, onclick: function () { editingEntryId = e.id; renderJournal(); window.scrollTo(0, 0); } }, '編輯'),
         h('button', {
-          type: 'button', class: 'link danger-text',
+          type: 'button', class: 'link danger-text', 'aria-label': '刪除' + when,
           onclick: function () {
             var preview = e.text.length > 60 ? e.text.slice(0, 60) + '…' : e.text;
             confirmAsk('刪除 ' + fmtDate(e.date) + ' 的日記？', preview).then(function (ok) {
@@ -85,6 +87,5 @@ function entryCard(e, i) {
               renderJournal();
             });
           }
-        }, '刪除'))),
-    h('p', { class: 'journal-body' }, e.text));
+        }, '刪除'))));
 }
