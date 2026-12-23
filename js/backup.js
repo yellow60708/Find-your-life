@@ -28,7 +28,7 @@ function backupDue() {
   return !last || daysSince(last) >= BACKUP_REMIND_DAYS || (dataSizeKB() > DATA_WARN_KB && daysSince(last) >= 1);
 }
 function updateBackupDot() {
-  var b = document.querySelector('.tabbar button[data-tab="data"]');
+  var b = document.querySelector('.tabbar button[data-group="data"]');
   if (b) b.classList.toggle('needs-backup', backupDue());
 }
 function dataSizeKB() {
@@ -144,7 +144,7 @@ function renderData() {
     h('option', { value: 'meditation' }, '只有冥想'),
     h('option', { value: 'journal' }, '只有日記'));
   var fileInput = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', hidden: true, onchange: function (e) { restoreBackup(e.target); } });
-  function stat(n, label) { return h('div', { class: 'stat' }, h('b', null, String(n)), h('span', { class: 'muted small' }, label)); }
+  function stat(n, what) { return h('div', { class: 'stat' }, h('b', { class: 'num' }, String(n)), h('span', { class: 'muted small' }, what)); }
   var canShareFile = Boolean(backupShareFile()) && isTouch();
 
   var level = makeLevelFn();
@@ -152,33 +152,33 @@ function renderData() {
   append(root, [
     backupBanner(),
     installCard(),
-    isShown('grow') ? growCard(level) : null,
+    growCard(level),
     calendarCard(level),
-    isShown('wall') ? wallCard(level) : null,
-    isShown('stats') ? h('div', { class: 'card stat-grid' },
-      stat(data.workouts.length, '次訓練'),
-      stat(data.meditationLog.length, '次冥想'),
-      stat(data.habits.length, '個習慣'),
-      stat(data.journal.length, '篇日記')) : null,
-    h('h2', { class: 'section-title' }, '分享到筆記'),
-    h('div', { class: 'card stack' },
-      h('p', { class: 'muted small' }, '手機上會開啟分享選單，選 Samsung Notes 即可；電腦上會複製到剪貼簿。單次訓練和日記也能各自分享。'),
-      scope,
-      h('div', { class: 'row gap' },
-        h('button', { type: 'button', class: 'btn primary grow', onclick: function () { shareText('Find Your Life', buildText(scope.value)); } }, '分享 / 複製'))),
-    h('h2', { class: 'section-title' }, '備份與還原'),
-    h('div', { class: 'card stack' },
-      h('p', { class: 'muted small' }, canShareFile
-        ? '資料只存在這台裝置的瀏覽器裡。按「備份到雲端」後選 Google 雲端硬碟或 Samsung Cloud，換手機時就能還原。'
-        : '資料只存在這台裝置的瀏覽器裡，換手機或清除瀏覽器資料前請先備份。'),
-      h('p', { class: 'small backup-status' }, backupStatusText()),
-      h('p', { class: 'muted small' }, persistText()),
-      h('p', { class: 'muted small' + (dataSizeKB() > DATA_WARN_KB ? ' danger-text' : '') }, sizeText()),
-      h('div', { class: 'row gap wrap' },
-        canShareFile ? h('button', { type: 'button', class: 'btn primary grow', onclick: shareBackup }, '備份到雲端') : null,
-        h('button', { type: 'button', class: 'btn', onclick: downloadBackup }, canShareFile ? '下載檔案' : '下載備份'),
-        h('button', { type: 'button', class: 'btn', onclick: function () { fileInput.click(); } }, '從備份還原')),
-      fileInput)
+    isFull() ? wallCard(level) : null,
+    isFull() ? h('div', { class: 'card stat-grid' },
+      stat(data.workouts.length, '訓練'),
+      stat(data.meditationLog.length, '冥想'),
+      stat(data.journal.length, '日記')) : null,
+    h('div', { class: 'card' },
+      h('details', { class: 'fold' },
+        h('summary', null, h('span', { class: 'grow' }, '備份與還原'), h('span', { class: 'small muted' }, lastBackupAt() ? relDays(daysSince(lastBackupAt())) : '還沒備份')),
+        h('div', { class: 'stack fold-body' },
+          h('p', { class: 'muted small' }, canShareFile
+            ? '紀錄只存在這台裝置裡。按「備份到雲端」後選 Google 雲端硬碟或 Samsung Cloud，換手機時就能還原。'
+            : '紀錄只存在這台裝置的瀏覽器裡，換手機或清除瀏覽器資料前請先備份。'),
+          h('p', { class: 'muted small' }, persistText()),
+          h('p', { class: 'muted small' + (dataSizeKB() > DATA_WARN_KB ? ' danger-text' : '') }, sizeText()),
+          canShareFile ? h('button', { type: 'button', class: 'btn primary', onclick: shareBackup }, '備份到雲端') : null,
+          h('div', { class: 'row gap' },
+            h('button', { type: 'button', class: 'btn grow', onclick: downloadBackup }, canShareFile ? '下載檔案' : '下載備份'),
+            h('button', { type: 'button', class: 'btn grow', onclick: function () { fileInput.click(); } }, '從備份還原')),
+          fileInput)),
+      h('details', { class: 'fold' },
+        h('summary', null, h('span', { class: 'grow' }, '分享到筆記')),
+        h('div', { class: 'stack fold-body' },
+          h('p', { class: 'muted small' }, '手機上會開啟分享選單，選 Samsung Notes；電腦上會複製到剪貼簿。'),
+          scope,
+          h('button', { type: 'button', class: 'btn primary', onclick: function () { shareText('Find Your Life', buildText(scope.value)); } }, '分享'))))
   ]);
 }
 function backupJSON() {

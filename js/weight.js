@@ -6,6 +6,8 @@
 // ---------- 體重 ----------
 var weightRange = 90;        // 圖表顯示幾天，0 = 全部
 var weightPick = null;       // 圖上選中的日期
+var weightForm = null;       // { date, kg }：正在輸入的體重
+var editingWeightGoal = false;
 var weightRedraw = null;     // 視窗大小改變時重畫圖表
 var SVG_NS = 'http://www.w3.org/2000/svg';
 function svgEl(tag, attrs) {
@@ -23,23 +25,21 @@ function shortDate(ds) { return Number(ds.slice(5, 7)) + '/' + Number(ds.slice(8
 function daysBetween(a, b) { return Math.round((parseDate(b) - parseDate(a)) / 86400000); }
 function weightOn(ds) { return data.weights.find(function (x) { return x.date === ds; }); }
 
-function renderWeight() {
-  var root = $('pane-weight');
-  root.replaceChildren();
-  weightRedraw = null;
-  var list = sortedWeights();   // 新 → 舊
-  var latest = list[0];
-
-  // 輸入列
+function openWeightForm(ds, kg) {
+  weightForm = { date: ds || today(), kg: kg || '' };
+  renderWeight();
+  window.scrollTo(0, 0);
+  var el = document.querySelector('#pane-weight .kg-field .num-input');
+  if (el) el.focus();
+}
+function weightFormBox(latest) {
   var hint = h('p', { class: 'muted small' });
-  var dateInput = h('input', { class: 'input', type: 'date', value: today(), max: today(), 'aria-label': '日期', onchange: updateHint });
-  var kgInput = h('input', {
-    class: 'input num grow', inputmode: 'decimal', enterkeyhint: 'done',
-    placeholder: latest ? fmtKg(latest.kg) : '例如 70.5', 'aria-label': '體重（公斤）'
-  });
+  var dateInput = h('input', { class: 'input', type: 'date', value: weightForm.date, max: today(), 'aria-label': '日期', onchange: updateHint });
+  var kgInput = h('input', { class: 'input num-input grow', inputmode: 'decimal', enterkeyhint: 'done', value: weightForm.kg, placeholder: latest ? fmtKg(latest.kg) : '例如 70.5', 'aria-label': '體重（公斤）' });
   function updateHint() {
     var ex = weightOn(dateInput.value || today());
-    hint.textContent = ex ? '這天已記錄 ' + fmtKg(ex.kg) + ' kg，再記一次會更新。' : '每天記一次就好，建議固定在早上起床後量。';
+    hint.textContent = ex ? '這天已記錄 ' + fmtKg(ex.kg) + ' kg，再記一次會更新。' : '';
+    hint.hidden = !ex;
   }
   function submit() {
     var kg = parseFloat(String(kgInput.value).replace(',', '.'));
@@ -52,93 +52,95 @@ function renderWeight() {
     else data.weights.push({ id: uid(), date: ds, kg: kg, createdAt: Date.now() });
     save();
     weightPick = ds;
+    weightForm = null;
     toast('已記錄 ' + fmtKg(kg) + ' kg' + (prev ? '（較前次 ' + fmtDiff(kg - prev.kg) + '）' : ''));
     renderWeight();
   }
   onEnter(kgInput, submit);
   updateHint();
-
-  // 範圍內的資料（舊 → 新）
-  var fromDate = weightRange ? dateStr(new Date(Date.now() - (weightRange - 1) * 86400000)) : '0000';
-  var pts = list.filter(function (x) { return x.date >= fromDate; }).reverse();
-  var rangeLabel = { 30: '近 1 個月', 90: '近 3 個月', 365: '近 1 年', 0: '全部' }[weightRange];
-
-  var change = pts.length >= 2 ? rangeLabel + ' ' + fmtDiff(pts[pts.length - 1].kg - pts[0].kg) + ' kg' : '';
-  var goalLabel = '';
-  if (data.weightGoal) {
-    if (latest) {
-      var gap = Math.round((latest.kg - data.weightGoal) * 10) / 10;
-      goalLabel = gap === 0 ? '已達成 🎉' : '還差 ' + Math.abs(gap).toFixed(1) + ' kg';
-    }
+  return h('div', { class: 'stack' },
+    h('div', { class: 'row gap kg-field' }, dateInput, kgInput, h('span', { class: 'muted' }, 'kg')),
+    hint,
+    h('div', { class: 'row gap' },
+      h('button', { type: 'button', class: 'btn primary grow', onclick: submit }, '儲存'),
+      h('button', { type: 'button', class: 'btn', onclick: function () { weightForm = null; renderWeight(); } }, '取消')));
+}
+function weightGoalBox(latest) {
+  if (!editingWeightGoal) {
+    var gap = latest && data.weightGoal ? Math.round((latest.kg - data.weightGoal) * 10) / 10 : null;
+    return h('div', { class: 'card' }, h('button', { type: 'button', class: 'line', onclick: function () { editingWeightGoal = true; renderWeight(); } },
+      h('span', { class: 'line-body' }, data.weightGoal ? '目標 ' + fmtKg(data.weightGoal) + ' kg' : '設定目標體重'),
+      h('span', { class: 'small muted' }, gap === null ? '' : gap === 0 ? '已達成' : '還差 ' + Math.abs(gap).toFixed(1) + ' kg')));
   }
-
-  var rangeButtons = [[30, '1 個月'], [90, '3 個月'], [365, '1 年'], [0, '全部']].map(function (r) {
-    return h('button', {
-      type: 'button', class: 'seg-btn' + (weightRange === r[0] ? ' active' : ''), 'aria-pressed': weightRange === r[0] ? 'true' : 'false',
-      onclick: function () { weightRange = r[0]; weightPick = null; renderWeight(); }
-    }, r[1]);
-  });
-
-  var readout = h('div', { class: 'chart-readout' });
-  var chartBox = h('div', { class: 'chart-box' });
-
-  var goalInput = h('input', { class: 'input num grow', inputmode: 'decimal', value: data.weightGoal ? fmtKg(data.weightGoal) : '', placeholder: '例如 68', 'aria-label': '目標體重（公斤）' });
+  var goalInput = h('input', { class: 'input num-input grow', inputmode: 'decimal', enterkeyhint: 'done', value: data.weightGoal ? fmtKg(data.weightGoal) : '', placeholder: '例如 68', 'aria-label': '目標體重（公斤）' });
+  function done() { editingWeightGoal = false; renderWeight(); }
   function saveGoal() {
     var v = String(goalInput.value).trim();
-    if (!v) { data.weightGoal = null; save(); toast('已清除目標體重'); renderWeight(); return; }
     var g = parseFloat(v.replace(',', '.'));
-    if (!(g >= 20 && g <= 400)) { toast('請輸入正確的目標體重'); return; }
-    data.weightGoal = Math.round(g * 10) / 10;
+    if (v && !(g >= 20 && g <= 400)) { toast('請輸入正確的目標體重'); goalInput.focus(); return; }
+    data.weightGoal = v ? Math.round(g * 10) / 10 : null;
     save();
-    toast('目標體重設為 ' + fmtKg(data.weightGoal) + ' kg');
-    renderWeight();
+    toast(v ? '目標體重設為 ' + fmtKg(data.weightGoal) + ' kg' : '已清除目標體重');
+    done();
   }
+  onEnter(goalInput, saveGoal);
+  return h('div', { class: 'card stack form-card' },
+    h('p', { class: 'small muted' }, '目標體重（清空就是取消目標）'),
+    h('div', { class: 'row gap' }, goalInput, h('span', { class: 'muted' }, 'kg')),
+    h('div', { class: 'row gap' },
+      h('button', { type: 'button', class: 'btn primary grow', onclick: saveGoal }, '儲存'),
+      h('button', { type: 'button', class: 'btn', onclick: done }, '取消')));
+}
 
+function renderWeight() {
+  var root = $('pane-weight');
+  root.replaceChildren();
+  weightRedraw = null;
+  var list = sortedWeights();   // 新 → 舊
+  var latest = list[0];
+  function inRange(days) {
+    var from = days ? dateStr(new Date(Date.now() - (days - 1) * 86400000)) : '0000';
+    return list.filter(function (x) { return x.date >= from; }).reverse();   // 舊 → 新
+  }
+  var range = isFull() ? weightRange : 90;
+  var pts = inRange(range);
+  // 簡潔版沒有範圍按鈕：近 3 個月不夠畫線就直接看全部
+  if (!isFull() && pts.length < 2) { range = 0; pts = inRange(0); }
+  var rangeLabel = { 30: '近 1 個月', 90: '近 3 個月', 365: '近 1 年', 0: '全部' }[range];
+  if (pts.length && !pts.some(function (p) { return p.date === weightPick; })) weightPick = pts[pts.length - 1].date;
+
+  // 手指在曲線上滑動時，上面的日期和數字會跟著變
+  var when = h('p', { class: 'small muted' }), value = h('p', { class: 'num' });
+  function showReadout() {
+    var p = pts.find(function (q) { return q.date === weightPick; }) || latest;
+    when.textContent = p.date === today() ? '今天' : shortDate(p.date) + ' 週' + WEEKDAYS[parseDate(p.date).getDay()];
+    value.textContent = fmtKg(p.kg) + ' kg';
+  }
+  var chartBox = h('div', { class: 'chart-box' });
   append(root, [
-    latest ? h('div', { class: 'card sand page-hero' },
-      h('div', { class: 'grow' },
-        h('p', { class: 'small muted' }, '最近一次 ' + shortDate(latest.date)),
-        h('p', { class: 'hero-num' }, fmtKg(latest.kg) + ' kg'),
-        list[1] ? h('p', { class: 'small' }, '較前次 ' + fmtDiff(latest.kg - list[1].kg) + ' kg') : null),
-      data.weightGoal ? h('div', { class: 'hero-side' },
-        h('p', { class: 'small muted' }, '目標 ' + fmtKg(data.weightGoal) + ' kg'),
-        h('p', { class: 'small' }, h('strong', null, goalLabel))) : null) : null,
-    h('div', { class: 'card stack' },
-      h('strong', null, '記錄體重'),
-      h('div', { class: 'row gap' },
-        dateInput,
-        h('div', { class: 'row gap-xs grow kg-field' }, kgInput, h('span', { class: 'muted' }, 'kg'))),
-      h('button', { type: 'button', class: 'btn primary block', onclick: submit }, '記錄'),
-      hint),
-    h('div', { class: 'card stack' },
-      h('div', { class: 'row between' }, h('strong', null, '體重曲線'), h('span', { class: 'muted small' }, change || pts.length + ' 筆')),
-      h('div', { class: 'seg' }, rangeButtons),
-      pts.length ? readout : null,
-      pts.length >= 2 ? chartBox : (list.length ? h('p', { class: 'empty' }, pts.length ? '再記錄一天就會出現曲線。' : '這段期間沒有紀錄，換個範圍看看。') : emptyArt('images/empty-weight.webp', '還沒有體重紀錄，先記下今天的體重吧！'))),
-    h('details', { class: 'card' },
-      h('summary', null, '🎯 設定目標體重'),
-      h('div', { class: 'row gap', style: 'margin-top:12px' },
-        h('div', { class: 'row gap-xs grow kg-field' }, goalInput, h('span', { class: 'muted' }, 'kg')),
-        h('button', { type: 'button', class: 'btn', onclick: saveGoal }, '儲存')),
-      h('p', { class: 'muted small', style: 'margin-top:8px' }, '設定後會在曲線上畫一條目標線；清空再儲存即可取消。')),
-    list.length ? h('h2', { class: 'section-title' }, '紀錄 · ' + list.length + ' 筆') : null,
+    h('div', { class: 'card stack form-card' },
+      latest ? h('div', { class: 'row between' }, h('div', null, when, value),
+        pts.length >= 2 ? h('span', { class: 'pill' }, rangeLabel + ' ' + fmtDiff(pts[pts.length - 1].kg - pts[0].kg)) : null) : null,
+      isFull() && latest ? h('div', { class: 'seg wide' }, [[30, '1 個月'], [90, '3 個月'], [365, '1 年'], [0, '全部']].map(function (r) {
+        return h('button', {
+          type: 'button', class: 'seg-btn' + (weightRange === r[0] ? ' active' : ''), 'aria-pressed': weightRange === r[0] ? 'true' : 'false',
+          onclick: function () { weightRange = r[0]; weightPick = null; renderWeight(); }
+        }, r[1]);
+      })) : null,
+      !latest ? (weightForm ? null : emptyArt('images/empty-weight.webp', '先記下今天的體重吧。'))
+        : pts.length >= 2 ? chartBox
+        : h('p', { class: 'small muted' }, pts.length ? '再記錄一天就會出現曲線。' : '這段期間沒有紀錄，換個範圍看看。'),
+      weightForm ? weightFormBox(latest) : h('button', { type: 'button', class: 'btn primary', onclick: function () { openWeightForm(); } }, '記錄體重')),
+    isFull() ? weightGoalBox(latest) : null,
     list.length ? weightList(list) : null
   ]);
-
-  if (!pts.length) return;
-  if (!weightPick || !pts.some(function (p) { return p.date === weightPick; })) weightPick = pts[pts.length - 1].date;
-  function showReadout() {
-    var i = pts.findIndex(function (p) { return p.date === weightPick; });
-    var p = pts[i], prev = list.find(function (x) { return x.date < p.date; });
-    readout.replaceChildren(
-      h('span', { class: 'muted small' }, fmtDate(p.date)),
-      h('b', null, fmtKg(p.kg) + ' kg'),
-      prev ? h('span', { class: 'muted small' }, '較前次 ' + fmtDiff(p.kg - prev.kg)) : null);
-  }
-  showReadout();
+  if (latest) showReadout();
   if (pts.length >= 2) {
     weightRedraw = function () { drawWeightChart(chartBox, pts, function (ds) { weightPick = ds; showReadout(); }); };
     weightRedraw();
+  }
+  if (currentTab === 'weight') {
+    syncLayer('weight', Boolean(weightForm || editingWeightGoal), function () { weightForm = null; editingWeightGoal = false; renderWeight(); });
   }
 }
 
@@ -150,11 +152,11 @@ function niceStep(span) {
 
 function drawWeightChart(box, pts, onPick) {
   box.replaceChildren();
-  var W = Math.max(240, box.clientWidth || 300), H = 200;
+  var W = Math.max(240, box.clientWidth || 300), H = 170;
   var m = { l: 38, r: 10, t: 14, b: 26 };
   var kgs = pts.map(function (p) { return p.kg; });
   var lo = Math.min.apply(null, kgs), hi = Math.max.apply(null, kgs);
-  var goal = data.weightGoal;
+  var goal = isFull() ? data.weightGoal : null;
   // 目標離資料太遠就不畫，避免曲線被壓扁
   var showGoal = goal && goal >= lo - 5 && goal <= hi + 5;
   if (showGoal) { lo = Math.min(lo, goal); hi = Math.max(hi, goal); }
@@ -196,8 +198,8 @@ function drawWeightChart(box, pts, onPick) {
   }
   // 曲線
   var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + X(p.date).toFixed(1) + ' ' + Y(p.kg).toFixed(1); }).join(' ');
+  svg.prepend(svgEl('path', { d: d + 'L' + X(pts[pts.length - 1].date).toFixed(1) + ' ' + (H - m.b) + 'L' + m.l + ' ' + (H - m.b) + 'Z', class: 'weight-area' }));
   svg.append(svgEl('path', { d: d, class: 'weight-line' }));
-  if (pts.length <= 45) pts.forEach(function (p) { svg.append(svgEl('circle', { cx: X(p.date), cy: Y(p.kg), r: 4, class: 'weight-dot' })); });
 
   // 選取標示（十字線 + 放大的點）
   var cross = svgEl('line', { y1: m.t, y2: H - m.b, class: 'crosshair' });
@@ -226,30 +228,30 @@ function drawWeightChart(box, pts, onPick) {
 }
 
 function weightList(list) {
-  function row(x, i) {
-    var prev = list[i + 1];
-    return h('div', { class: 'weight-row' },
-      h('span', { class: 'grow' }, (x.date.slice(0, 4) === today().slice(0, 4) ? '' : x.date.slice(0, 4) + '/') + shortDate(x.date) + '（' + WEEKDAYS[parseDate(x.date).getDay()] + '）'),
-      prev ? h('span', { class: 'muted small' }, fmtDiff(x.kg - prev.kg)) : null,
-      h('b', null, fmtKg(x.kg) + ' kg'),
-      h('button', {
-        type: 'button', class: 'icon-btn', 'aria-label': '刪除 ' + x.date + ' 的體重',
-        onclick: function () {
-          confirmAsk('刪除這筆體重？', fmtDate(x.date) + '  ' + fmtKg(x.kg) + ' kg').then(function (ok) {
-            if (!ok) return;
-            data.weights = data.weights.filter(function (y) { return y !== x; });
-            if (weightPick === x.date) weightPick = null;
-            save();
-            renderWeight();
-          });
-        }
-      }, '✕'));
+  var prevOf = new Map(list.map(function (x, i) { return [x, list[i + 1]]; }));
+  function row(x) {
+    var prev = prevOf.get(x);
+    return h('button', { type: 'button', class: 'line log', 'aria-label': fmtDate(x.date) + ' ' + fmtKg(x.kg) + ' 公斤，修改或刪除', onclick: function () { weightMenu(x); } },
+      dayMark(x.date),
+      h('span', { class: 'line-body' }, fmtKg(x.kg) + ' kg'),
+      prev ? h('span', { class: 'small muted' }, fmtDiff(x.kg - prev.kg)) : null);
   }
-  var recent = list.slice(0, 14).map(row);
-  var rest = list.slice(14).map(function (x, i) { return row(x, i + 14); });
-  return h('div', { class: 'card' },
-    recent,
-    rest.length ? h('details', null, h('summary', { class: 'muted small' }, '顯示較早的 ' + rest.length + ' 筆'), rest) : null);
+  var older = list.slice(14);
+  return h('div', { class: 'flow' },
+    monthGroups(list.slice(0, 14), row),
+    older.length ? h('details', { class: 'fold older' }, h('summary', { class: 'small muted' }, '較早的 ' + older.length + ' 筆'), monthGroups(older, row)) : null);
+}
+function weightMenu(x) {
+  sheet({
+    title: fmtDate(x.date), text: fmtKg(x.kg) + ' kg',
+    actions: [{ value: 'edit', label: '修改', cls: 'primary' }, { value: 'del', label: '刪除', cls: 'danger' }, { value: '', label: '取消' }]
+  }).then(function (v) {
+    if (v === 'edit') { openWeightForm(x.date, fmtKg(x.kg)); return; }
+    if (v !== 'del') return;
+    data.weights = data.weights.filter(function (y) { return y !== x; });
+    save();
+    renderWeight();
+  });
 }
 var resizeTimer = null;
 window.addEventListener('resize', function () {

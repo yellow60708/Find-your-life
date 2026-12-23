@@ -8,6 +8,7 @@
 // data.meditationLog：[{ id, medId, date, createdAt, ticked }]，一筆 = 完成一次；只能記今天
 // data.meditationHabit：連動的習慣 id；'' = 不連動；null = 還沒選，自動找冥想習慣
 var editingMedId = null;
+var addingMed = false;
 var MED_LOG_PAGE = 10;
 var medLogShown = MED_LOG_PAGE;
 
@@ -77,7 +78,7 @@ function meditationEditor(m) {
     save();
     renderMeditation();
   }
-  return h('div', { class: 'card stack' },
+  return h('div', { class: 'card stack form-card' },
     h('strong', null, '編輯第 ' + (data.meditations.indexOf(m) + 1) + ' 個冥想'),
     nameInput,
     h('div', { class: 'row gap' },
@@ -103,14 +104,17 @@ function meditationEditor(m) {
 
 function meditationRow(m, i) {
   var n = medCount(m.id);
-  var doneToday = data.meditationLog.some(function (x) { return x.medId === m.id && x.date === today(); });
-  return h('div', { class: 'med-row' },
-    h('button', { type: 'button', class: 'med-main', 'aria-label': '編輯第 ' + (i + 1) + ' 個「' + m.name + '」', onclick: function () { editingMedId = m.id; renderMeditation(); window.scrollTo(0, 0); } },
+  var mine = data.meditationLog.filter(function (x) { return x.medId === m.id && x.date === today(); });
+  return h('div', { class: 'line' },
+    h('button', { type: 'button', class: 'line-main', 'aria-label': '編輯第 ' + (i + 1) + ' 個「' + m.name + '」', onclick: function () { editingMedId = m.id; renderMeditation(); window.scrollTo(0, 0); } },
       h('span', { class: 'med-no', 'aria-hidden': 'true' }, String(i + 1)),
-      h('span', { class: 'med-body' },
-        h('span', { class: 'med-name' }, m.name),
-        h('span', { class: 'small muted' }, n ? '完成 ' + n + ' 次' + (doneToday ? ' · 今天做過' : '') : '還沒做過'))),
-    h('button', { type: 'button', class: 'btn' + (doneToday ? ' active' : ''), 'aria-label': '完成一次：' + m.name, onclick: function () { completeMeditation(m); } }, '完成'));
+      h('span', { class: 'line-body' },
+        h('span', { class: 'line-title' }, m.name),
+        h('span', { class: 'small muted' }, n + ' 次' + (mine.length > 1 ? '，今天 ' + mine.length + ' 次' : '')))),
+    // 按錯可以馬上復原今天最後一次
+    mine.length ? h('button', { type: 'button', class: 'link quiet', 'aria-label': '復原「' + m.name + '」今天最後一次', onclick: function () { removeMeditationEntry(mine[mine.length - 1]); } }, '復原') : null,
+    h('button', { type: 'button', class: 'tick-btn', 'aria-label': '完成一次：' + m.name + (mine.length ? '（今天已完成 ' + mine.length + ' 次）' : ''), onclick: function () { completeMeditation(m); } },
+      h('span', { class: 'tick' + (mine.length ? ' on' : '') })));
 }
 
 function renderMeditation() {
@@ -118,65 +122,69 @@ function renderMeditation() {
   root.replaceChildren();
   var editing = data.meditations.find(function (m) { return m.id === editingMedId; });
   if (!editing) editingMedId = null;
-
-  var nameInput = h('input', { class: 'input grow', maxLength: 60, placeholder: '第 ' + (data.meditations.length + 1) + ' 個冥想的名稱', enterkeyhint: 'done', 'aria-label': '新增冥想' });
-  function add() {
-    // 沒填名稱就用編號，方便照課程順序一個一個加
-    var name = nameInput.value.trim() || '冥想 ' + (data.meditations.length + 1);
-    data.meditations.push({ id: uid(), name: name, createdAt: Date.now() });
-    save();
+  function startAdd() {
+    addingMed = true;
     renderMeditation();
-    var again = document.querySelector('#pane-meditation .med-add input');
-    if (again) again.focus();
+    var el = document.querySelector('#pane-meditation .med-add input');
+    if (el) el.focus();
   }
-  onEnter(nameInput, add);
-
+  var addLine = null;
+  if (addingMed) {
+    var input = h('input', { class: 'input grow', maxLength: 60, placeholder: '第 ' + (data.meditations.length + 1) + ' 個的名稱', enterkeyhint: 'done', 'aria-label': '新增冥想' });
+    var add = function () {
+      // 沒填名稱就用編號，方便照課程順序一個一個加
+      data.meditations.push({ id: uid(), name: input.value.trim() || '冥想 ' + (data.meditations.length + 1), createdAt: Date.now() });
+      addingMed = false;
+      save();
+      renderMeditation();
+    };
+    onEnter(input, add);
+    addLine = h('div', { class: 'line med-add' }, input, h('button', { type: 'button', class: 'btn', onclick: add }, '加入'));
+  }
+  append(root, [
+    editing ? meditationEditor(editing) : null,
+    h('div', { class: 'card inline tint' },
+      h('div', { class: 'grow' }, h('p', { class: 'small muted' }, '累計完成'), h('p', { class: 'num' }, data.meditationLog.length + ' 次')),
+      h('p', { class: 'small muted align-end' }, '今天 ' + medLogOn(today()).length + ' 次', isFull() ? [h('br'), '連續 ' + medStreak() + ' 天'] : null)),
+    label('我的冥想', startAdd, '新增冥想'),
+    h('div', { class: 'card' },
+      data.meditations.map(meditationRow),
+      addLine || (data.meditations.length ? null : h('button', { type: 'button', class: 'line empty-line', onclick: startAdd }, '加入第一個冥想，例如呼吸練習'))),
+    isFull() ? meditationLogBlock() : null,
+    isFull() ? meditationLink() : null
+  ]);
+  if (currentTab === 'meditation') {
+    syncLayer('meditation', Boolean(editing || addingMed), function () { editingMedId = null; addingMed = false; renderMeditation(); });
+  }
+}
+function meditationLogBlock() {
   // 每筆紀錄是「那個冥想的第幾次」，照時間先後數
   var seen = {};
   var log = data.meditationLog.slice().sort(function (a, b) { return a.createdAt - b.createdAt; }).map(function (x) {
     seen[x.medId] = (seen[x.medId] || 0) + 1;
     var idx = data.meditations.findIndex(function (m) { return m.id === x.medId; });
-    return { entry: x, no: idx + 1, name: idx >= 0 ? data.meditations[idx].name : '（已刪除）', nth: seen[x.medId] };
+    return { date: x.date, entry: x, name: idx >= 0 ? '第 ' + (idx + 1) + ' 個 ' + data.meditations[idx].name : '（已刪除）', nth: seen[x.medId] };
   }).reverse();
-
+  if (!log.length) return null;
+  return h('div', { class: 'flow' },
+    monthGroups(log.slice(0, medLogShown), function (r) {
+      return h('div', { class: 'line log' },
+        dayMark(r.date),
+        h('span', { class: 'line-body' }, h('span', null, r.name), h('span', { class: 'small muted' }, '第 ' + r.nth + ' 次')),
+        h('button', {
+          type: 'button', class: 'icon-btn', 'aria-label': '刪除 ' + shortDate(r.date) + ' ' + r.name + ' 第 ' + r.nth + ' 次',
+          onclick: function () {
+            confirmAsk('刪除這筆紀錄？', fmtDate(r.date) + ' ' + r.name + '，第 ' + r.nth + ' 次').then(function (ok) { if (ok) removeMeditationEntry(r.entry); });
+          }
+        }, '✕'));
+    }),
+    log.length > medLogShown ? h('button', { type: 'button', class: 'btn', onclick: function () { medLogShown += 30; renderMeditation(); } }, '看更多') : null);
+}
+function meditationLink() {
   var hb = linkedHabit();
-  var link = h('select', { class: 'input', 'aria-label': '完成後自動打勾的習慣', onchange: function (e) { data.meditationHabit = e.target.value; save(); renderMeditation(); } },
+  var link = h('select', { class: 'input', 'aria-label': '完成後自動打勾的習慣', onchange: function (e) { data.meditationHabit = e.target.value; persist(); renderMeditation(); } },
     h('option', { value: '' }, '不連動'),
     data.habits.map(function (x) { return h('option', { value: x.id }, x.icon + ' ' + x.name); }));
   link.value = hb ? hb.id : '';
-
-  append(root, [
-    editing ? meditationEditor(editing) : null,
-    h('div', { class: 'card sand med-hero' },
-      h('div', { class: 'grow' },
-        h('p', { class: 'small muted' }, '累計完成'),
-        h('p', { class: 'hero-num' }, data.meditationLog.length + ' 次')),
-      h('p', { class: 'small muted med-sub' }, '今天 ' + medLogOn(today()).length + ' 次', h('br'), '連續 ' + medStreak() + ' 天')),
-    h('h2', { class: 'section-title' }, '我的冥想'),
-    h('div', { class: 'card stack' },
-      data.meditations.length
-        ? h('div', null, data.meditations.map(meditationRow))
-        : h('p', { class: 'small muted' }, '先加入第一個冥想，例如「呼吸練習」。名稱留空會自動編號。'),
-      h('div', { class: 'row gap med-add' }, nameInput, h('button', { type: 'button', class: 'btn primary', 'aria-label': '新增冥想', onclick: add }, '＋'))),
-    log.length ? h('h2', { class: 'section-title' }, '完成紀錄 · ' + log.length + ' 次') : null,
-    log.length ? h('div', { class: 'card' },
-      log.slice(0, medLogShown).map(function (r) {
-        return h('div', { class: 'med-log' },
-          h('span', { class: 'small muted med-date' }, shortDate(r.entry.date)),
-          h('span', { class: 'grow' }, '第 ' + r.no + ' 個 ' + r.name),
-          h('span', { class: 'small muted' }, '第 ' + r.nth + ' 次'),
-          h('button', {
-            type: 'button', class: 'icon-btn', 'aria-label': '刪除 ' + shortDate(r.entry.date) + ' ' + r.name + ' 第 ' + r.nth + ' 次',
-            onclick: function () {
-              confirmAsk('刪除這筆紀錄？', fmtDate(r.entry.date) + ' ' + r.name + '，第 ' + r.nth + ' 次').then(function (ok) { if (ok) removeMeditationEntry(r.entry); });
-            }
-          }, '✕'));
-      }),
-      log.length > medLogShown ? h('button', { type: 'button', class: 'btn block', onclick: function () { medLogShown += 30; renderMeditation(); } }, '看更多') : null) : null,
-    h('h2', { class: 'section-title' }, '完成後自動打勾的習慣'),
-    link
-  ]);
-  if (currentTab === 'meditation') {
-    syncLayer('meditation', Boolean(editing), function () { editingMedId = null; renderMeditation(); });
-  }
+  return [label('完成後自動打勾的習慣'), link];
 }

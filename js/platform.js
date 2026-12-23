@@ -113,7 +113,7 @@ function updateAppBadge() {
 }
 
 // ---------- 頁面轉場（View Transitions API） ----------
-var TAB_ORDER = ['workout', 'weight', 'goals', 'meditation', 'journal', 'data'];
+var TAB_ORDER = ['goals', 'workout', 'weight', 'meditation', 'journal', 'data'];
 // 方向用 types 傳給 CSS 的 :active-view-transition-type(forward | backward)。
 // 不支援 types 的舊版 Chrome 只做預設的淡入淡出；完全不支援就直接換畫面。
 var vtTypesOK = typeof window.ViewTransition === 'function' && 'types' in ViewTransition.prototype;
@@ -171,7 +171,7 @@ function runShortcut(p) {
     return;
   }
   if (tab) switchTab(tab);
-  if (p.act === 'log' && tab === 'weight') focusLater('#pane-weight .kg-field input');
+  if (p.act === 'log' && tab === 'weight') { openWeightForm(); focusLater('#pane-weight .kg-field .num-input'); }
   if (p.act === 'write' && tab === 'journal') { editingEntryId = null; renderJournal(); focusLater('#pane-journal .journal-input'); }
 }
 function openShareSheet(text) {
@@ -203,10 +203,9 @@ function openShareSheet(text) {
       toast('已加入 ' + lines.length + ' 個待辦');
     } else if (where === 'goal') {
       data.goals.push({ id: uid(), text: value.replace(/\s+/g, ' ').slice(0, 200), due: '', done: false, doneAt: null, createdAt: Date.now() });
-      goalsOpen = true;
       save();
       switchTab('goals');
-      toast('已新增目標，可以點它設定截止日');
+      toast(isFull() ? '已新增目標，可以點它設定截止日' : '已新增目標，在完整版可以看到');
     }
   });
 }
@@ -214,6 +213,12 @@ function openShareSheet(text) {
 // ---------- 新版本：提示更新，更新後說明新功能 ----------
 // 有新功能時，在這裡加上這一版的說明（版本號是從 <script src="…?v=N"> 自動讀的）
 var WHATS_NEW = {
+  14: [
+    '整個重新設計：分頁變成 4 個，「身體」是訓練和體重，「心靈」是冥想和日記',
+    '簡潔版和完整版：在「總覽」右上角點一下切換，紀錄不會變',
+    '「今日」的植物外圈就是進度，完成一項就多一段',
+    '點日記或體重的紀錄，可以編輯或刪除；冥想按錯可以按「復原」'
+  ],
   13: [
     '「今日」換新樣子：最近 7 天打卡、進度和你的植物放在最上面',
     '訓練、體重、日記、總覽也換了版面，訓練和日記依月份分組',

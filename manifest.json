@@ -9,8 +9,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f7f3ea",
-  "theme_color": "#f7f3ea",
+  "background_color": "#f8f5ee",
+  "theme_color": "#f8f5ee",
   "categories": ["health", "fitness", "lifestyle", "productivity"],
   "launch_handler": {
     "client_mode": "navigate-existing"

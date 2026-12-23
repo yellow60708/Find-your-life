@@ -140,7 +140,7 @@ function calendarCard(level) {
     if (lv) monthCount++;
     else if (ds >= start && ds < todayStr) monthFail++;
     cells.push(h('button', {
-      type: 'button', class: cellClass('cal-day', ds, lv, todayStr, start), disabled: ds > todayStr || ds < start,
+      type: 'button', class: cellClass('dot', ds, lv, todayStr, start), disabled: ds > todayStr || ds < start,
       'aria-label': ds + ' ' + levelName(ds, lv, start),
       onclick: (function (day) { return function () { toggleDay(day, level); }; })(ds)
     }, String(d)));
@@ -165,22 +165,18 @@ function calendarCard(level) {
   if (act.goalsAdded) parts.push('新增目標 ' + act.goalsAdded + ' 個');
   if (act.goalsDone) parts.push('完成目標 ' + act.goalsDone + ' 個');
 
+  // 今天還沒打卡時提醒，其他時候顯示選到的那天做了什麼
+  var note = selectedDay === todayStr && !level(todayStr) ? '今天還沒打卡，過了今天就算失敗。'
+    : shortDate(selectedDay) + '　' + parts.join(' · ');
   return h('div', { class: 'card cal' },
     h('div', { class: 'row between' },
-      h('strong', null, '我的打卡月曆'),
+      h('h2', { class: 'cal-title' }, (calYear === new Date().getFullYear() ? '' : calYear + ' 年 ') + (calMonth + 1) + ' 月'),
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '上個月', disabled: isFirstMonth, onclick: function () { shiftMonth(-1); } }, '‹'),
-        h('span', { class: 'cal-title' }, calYear + ' 年 ' + (calMonth + 1) + ' 月'),
         h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '下個月', disabled: isCurrentMonth, onclick: function () { shiftMonth(1); } }, '›'))),
-    h('p', { class: 'muted small' }, level(todayStr)
-      ? '點今天可以換燈：淺綠 → 綠 → 關。過去的日子不能補打卡。'
-      : '今天還沒打卡！過了今天就算失敗，不能補。'),
     h('div', { class: 'cal-grid' }, cells),
-    h('div', { class: 'row between cal-foot' },
-      h('span', null, '本月 ', h('b', null, String(monthCount)), ' 天'),
-      h('span', null, '失敗 ', h('b', { class: monthFail ? 'fail-num' : '' }, String(monthFail)), ' 天'),
-      h('span', null, '連續 ', h('b', null, String(streak(level))), ' 天 🔥')),
-    h('p', { class: 'muted small cal-detail' }, selectedDay.slice(5).replace('-', '/') + '：' + parts.join(' · ')));
+    h('p', { class: 'muted small cal-note' }, note),
+    isFull() ? h('p', { class: 'muted small cal-note' }, '這個月點亮 ' + monthCount + ' 天，失敗 ' + monthFail + ' 天。點今天可以換燈。') : null);
 }
 
 function growCard(level) {
@@ -188,19 +184,11 @@ function growCard(level) {
   var idx = growStage(n);
   var nextG = GROW[idx + 1];
   var cur = idx >= 0 ? GROW[idx] : null;
-  return h('div', { class: 'card sand page-hero' },
-    h('div', { class: 'plant' },
-      h('span', { class: 'plant-art' }, h('img', { src: (cur || GROW[0]).img, alt: '', class: cur ? '' : 'faded', width: 72, height: 91 })),
-      h('span', { class: 'small muted' }, cur ? cur.name : '種子')),
+  return h('div', { class: 'card inline' }, plantImg(cur, 46, 58),
     h('div', { class: 'grow' },
-      h('p', { class: 'small muted' }, '累計點亮'),
-      h('p', { class: 'hero-num' }, n + ' 天'),
-      h('div', { class: 'grow-steps' }, GROW.map(function (g, i) {
-        return h('span', { class: 'grow-step' + (i <= idx ? ' on' : '') }, g.at + ' 天');
-      })),
-      h('p', { class: 'muted small' }, nextG
-        ? '再點亮 ' + (nextG.at - n) + ' 天就會長成「' + nextG.name + '」'
-        : '已經長成大樹了，繼續保持！🌳')));
+      h('p', null, cur ? cur.name : '種子'),
+      h('p', { class: 'small muted' }, nextG ? '再 ' + (nextG.at - n) + ' 天長成' + nextG.name : '已經長成大樹了')),
+    h('div', { class: 'align-end' }, h('p', { class: 'num' }, n + ' 天'), h('p', { class: 'small muted' }, '連續 ' + streak(level) + ' 天')));
 }
 
 function wallCard(level) {
@@ -225,28 +213,19 @@ function wallCard(level) {
       onclick: (function (day) { return function () { toggleDay(day, level); }; })(ds)
     }));
   }
-  var pct = passed ? Math.round(lit / passed * 100) : 0;
   var thisYear = new Date().getFullYear();
   return h('div', { class: 'card wall' },
     h('div', { class: 'row between' },
-      h('strong', null, '年度打卡牆'),
+      h('h2', { class: 'cal-title' }, wallYear + ' 年'),
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '上一年', disabled: wallYear <= startYear, onclick: function () { wallYear--; justLit = ''; renderData(); } }, '‹'),
-        h('span', { class: 'cal-title' }, wallYear + ' 年'),
         h('button', { type: 'button', class: 'icon-btn cal-nav', 'aria-label': '下一年', disabled: wallYear >= thisYear, onclick: function () { wallYear++; justLit = ''; renderData(); } }, '›'))),
-    h('div', { class: 'wall-progress' }, h('div', { class: 'wall-bar', style: 'width:' + pct + '%' })),
-    h('div', { class: 'row between small muted' },
-      h('span', null, '已點亮 ', h('b', { class: 'wall-num' }, String(lit)), ' / ' + passed + ' 天'),
-      h('span', null, pct + '%')),
     h('div', { class: 'wall-grid' }, cells),
-    h('div', { class: 'row gap wrap legend' },
-      start.slice(0, 4) === String(wallYear) && start.slice(8) !== '01' ? h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell pre' }), '開始前') : null,
-      h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv0' }), '還沒打卡'),
-      h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell fail' }), '失敗：沒打卡'),
-      h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv1' }), '淺綠：有打卡'),
-      h('span', { class: 'row gap-xs' }, h('i', { class: 'wall-cell lv2' }), '綠：有訓練 / 全力')),
-    h('p', { class: 'muted small' }, (wallYear === startYear ? '從 ' + shortDate(start) + ' 開始的 ' : (wallYear === thisYear ? '今年的 ' : wallYear + ' 年的 ')) +
-      passed + ' 天裡，點亮了 ' + lit + ' 天，其中 ' + green + ' 天是綠燈，失敗 ' + failed + ' 天。'));
+    h('div', { class: 'legend small muted' },
+      h('span', null, h('i', { class: 'wall-cell lv1' }), '有打卡'),
+      h('span', null, h('i', { class: 'wall-cell lv2' }), '有訓練或全部完成'),
+      h('span', null, h('i', { class: 'wall-cell fail' }), '失敗')),
+    h('p', { class: 'muted small cal-note' }, passed + ' 天裡點亮 ' + lit + ' 天，綠燈 ' + green + ' 天，失敗 ' + failed + ' 天。'));
 }
 
 // ---------- 彩帶 ----------

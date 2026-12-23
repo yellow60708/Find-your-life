@@ -6,28 +6,56 @@
 // ---------- 分頁 ----------
 var panes = { workout: renderWorkout, weight: renderWeight, goals: renderToday, meditation: renderMeditation, journal: renderJournal, data: renderData };
 var currentTab = localStorage.getItem(TAB_KEY);
-if (!panes[currentTab]) currentTab = 'workout';
+if (!panes[currentTab]) currentTab = 'goals';
 var renderedDay = today();
 
+// 底部 4 個分頁；「身體」「心靈」裡面各有兩頁，用標題右邊的按鈕切換
+var GROUPS = {
+  today: { title: '今日', tabs: ['goals'] },
+  body: { title: '身體', tabs: ['workout', 'weight'] },
+  mind: { title: '心靈', tabs: ['meditation', 'journal'] },
+  data: { title: '總覽', tabs: ['data'] }
+};
+var SUB_TITLES = { workout: '訓練', weight: '體重', meditation: '冥想', journal: '日記' };
+var lastInGroup = {};      // 每個分頁上次停在哪一頁
+function groupOf(tab) { return Object.keys(GROUPS).find(function (g) { return GROUPS[g].tabs.indexOf(tab) >= 0; }); }
 function renderHeader() {
-  $('today-label').textContent = new Date().toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }) + ' · Find Your Life';
+  var g = GROUPS[groupOf(currentTab)], box = $('header-extra');
+  var hadFocus = box.contains(document.activeElement);
+  $('page-title').textContent = g.title;
+  var extra;
+  if (g.tabs.length > 1) {
+    extra = h('nav', { class: 'seg', 'aria-label': g.title }, g.tabs.map(function (t) {
+      return h('button', { type: 'button', class: 'seg-btn' + (t === currentTab ? ' active' : ''), 'aria-current': t === currentTab ? 'page' : null, onclick: function () { if (t !== currentTab) switchTab(t, true); } }, SUB_TITLES[t]);
+    }));
+  } else if (currentTab === 'data') {
+    extra = h('button', { type: 'button', class: 'mode-btn', 'aria-label': '畫面：' + (isFull() ? '完整版' : '簡潔版') + '，點一下切換', onclick: toggleView }, isFull() ? '完整版' : '簡潔版');
+  } else {
+    extra = h('span', { class: 'small muted' }, new Date().toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' }));
+  }
+  box.replaceChildren(extra);
+  if (hadFocus) { var el = box.querySelector('[aria-current]') || box.querySelector('button'); if (el) el.focus(); }
 }
-var TAB_TITLES = { workout: '訓練', weight: '體重', goals: '今日', meditation: '冥想', journal: '日記', data: '總覽' };
+function toggleView() {
+  data.view = { mode: isFull() ? 'simple' : 'full', changed: true };
+  persist();
+  renderHeader();
+  panes[currentTab]();
+  toast(isFull() ? '已切換成完整版' : '已切換成簡潔版');
+}
 function switchTab(tab, animate) {
   var from = currentTab;
   // 離開有編輯畫面的分頁時，把返回鍵紀錄收掉（編輯狀態保留，回來會再加上）
   if (layer && layer.tab !== tab) dropLayer(layer.tab);
   function apply() {
     currentTab = tab;
-    $('page-title').textContent = TAB_TITLES[tab];
+    lastInGroup[groupOf(tab)] = tab;
     try { localStorage.setItem(TAB_KEY, tab); } catch (e) { /* 忽略 */ }
     Object.keys(panes).forEach(function (k) { $('pane-' + k).hidden = k !== tab; });
     document.querySelectorAll('.tabbar button').forEach(function (b) {
       // 底部列是導覽（nav），不是 tablist：用 aria-current 標目前的頁面
-      if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      if (b.dataset.group === groupOf(tab)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    // 顯示設定只影響「今日」和「總覽」
-    $('view-btn').hidden = tab !== 'goals' && tab !== 'data';
     renderHeader();
     panes[tab]();
     syncWakeLock();
@@ -37,9 +65,8 @@ function switchTab(tab, animate) {
   else apply();
 }
 document.querySelectorAll('.tabbar button').forEach(function (b) {
-  b.addEventListener('click', function () { switchTab(b.dataset.tab, true); });
+  b.addEventListener('click', function () { switchTab(lastInGroup[b.dataset.group] || GROUPS[b.dataset.group].tabs[0], true); });
 });
-$('view-btn').addEventListener('click', openViewSettings);
 // App 長時間開著跨過午夜時，回到前景就更新日期；也順便檢查新版本、重新要求螢幕常亮
 document.addEventListener('visibilitychange', function () {
   syncWakeLock();

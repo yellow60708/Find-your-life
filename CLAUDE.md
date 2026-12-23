@@ -11,13 +11,13 @@
 - 純前端 PWA：`index.html`、`js/*.js`、`style.css`、`service-worker.js`、`manifest.json`，加上 `images/`、`fonts/` 和圖示。
 - 沒有框架、沒有套件、沒有建置步驟。
 - 線上版：https://yellow60708.github.io/Find-your-life/ ，由 GitHub Pages 從 `main` 自動發佈，push 後約 1 分鐘生效。
-- 分頁（`data-tab` → 函式）：
-  - `workout` 訓練 → `renderWorkout`
-  - `weight` 體重 → `renderWeight`
-  - `goals` 今日 → `renderToday`。內部 key 仍叫 `goals`，畫面顯示「今日」，包含每日習慣、今天的待辦和短期目標。
-  - `meditation` 冥想 → `renderMeditation`。多個冥想各自記次數，可以連動一個習慣。
-  - `journal` 日記 → `renderJournal`
-  - `data` 總覽 → `renderData`。包含打卡月曆、成長卡、打卡牆、分享到筆記、備份。
+- 底部有 4 個分頁（`main.js` 的 `GROUPS`，按鈕是 `data-group`），裡面共 6 個畫面（`currentTab`，也是 `#pane-…` 的名字）：
+  - 今日：`goals` → `renderToday`（習慣、待辦；完整版多短期目標）。內部 key 仍叫 `goals`。
+  - 身體：`workout` → `renderWorkout`、`weight` → `renderWeight`
+  - 心靈：`meditation` → `renderMeditation`、`journal` → `renderJournal`
+  - 總覽：`data` → `renderData`（累計天數、月曆、備份、分享；完整版多打卡牆和統計）
+  - 「身體」「心靈」用標題右邊的 `.seg` 切換；切換畫面一律用 `switchTab(畫面)`。
+- **簡潔版／完整版**：`isFull()` 判斷，「總覽」右上角切換（`toggleView()`）。預設簡潔版。只影響顯示，不能影響紀錄。新功能先想清楚要不要出現在簡潔版。
 
 ## 程式結構（js/）
 - ES5 寫法。各檔案用一般的 `<script>` 依序載入（順序寫在 `index.html`），**共用同一個全域範圍**，沒有 import／打包。
@@ -26,7 +26,7 @@
   2. `export.js`：匯出純文字（`buildText`）
   3. `workout.js`：休息計時、訓練
   4. `weight.js`：體重
-  5. `today.js`：今日（習慣、待辦）、顯示設定、目標
+  5. `today.js`：今日（習慣、待辦）、目標
   6. `meditation.js`：冥想
   7. `journal.js`：日記
   8. `checkin.js`：打卡月曆、成長卡、打卡牆、彩帶
@@ -54,7 +54,8 @@
   - `activeDays[]`、`checkins{date:0|1|2}`
   - `meditations[{id,name}]`（順序就是第幾個）、`meditationLog[{medId,date,createdAt,ticked}]`（一筆 = 完成一次，`ticked` 表示這筆順便勾了習慣，刪掉時要一起取消）
   - `meditationHabit`：連動的習慣 id，`''` 不連動，`null` 還沒選（自動找名稱有「冥想」的習慣）
-  - `view{habits:'list'|'grid'|'group', hide[], changed}`：顯示設定。可隱藏的區塊列在 `core.js` 的 `VIEW_SECTIONS`，畫面用 `isShown(key)` 判斷
+  - `view{mode:'simple'|'full', changed}`：簡潔版或完整版
+- `save()` 會把今天記成有使用（點亮淺綠燈）；只改顯示或設定時用 `persist()`。
 - **新增欄位時**，三個地方都要改：
   1. `normalize()` 要驗證新欄位並補預設值。
   2. `restoreBackup()` 要合併新欄位。
@@ -89,22 +90,17 @@
 
 Service Worker 不會自動接手：新版本裝好後畫面下方會出現「有新版本・立即更新」。
 
-目前版本是 **v13**。
+目前版本是 **v14**。
 
 ## 設計
-- 暖色系，變數都在 `style.css` 的 `:root`：
-  - 底色 `--bg #f7f3ea`
-  - 主色墨綠 `--primary #3f7a5a`
-  - 卡片紙白 `--card #fefcf8`，重點卡片用沙色 `.card.sand`（`--sand #efe9da`）
-  - 只有「今天」用暖黃 `--today #f2b43c`
-  - 打卡用柔和的綠 `--lv1-*`、`--lv2-*`
+- 使用者要的簡潔是「東西少、有質感」，**不是把字放大**。頁面標題 21px、重點數字 25px、內文 15px、輔助 12.5px。
+- 變數都在 `style.css` 的 `:root`：米色底 `--bg`、白卡片 `--card`、柔和的綠 `--primary`；暖黃 `--today` 只用在「今天」。
+- 每頁只有一個焦點和一個主要按鈕；同一件事不要重複顯示。
 - 插畫和圖示都是使用者提供的，屬於同一套風格（鼠尾草綠、米色、手繪感）。去背後放在 `images/`。
 - 底部分頁列用 inline SVG 線條圖示，不用 emoji。習慣的圖示可以用 emoji。
-- 卡片用 1px 邊框，不用陰影、漸層和模糊。
-- 分頁標題和大數字用明體 `--serif`。`fonts/title-serif.woff2` 是 Noto Serif TC 700 的子集（授權在 `fonts/OFL.txt`），只有分頁名稱、數字和幾個單位字；新增分頁名稱時要用 Google Fonts 的 `text=` 參數重新產生。
-- 每頁最上面是沙色重點卡（`.card.sand` + `.hero-num` 大數字）；日記的重點卡是寫日記的區塊。
-- 訓練和日記的列表用 `monthGroups()`（`core.js`）依月份分卡片，左邊用 `dayMark()` 顯示幾號和星期。
-- 三到四選一的按鈕（休息秒數、圖表範圍）用 `.seg` + `.seg-btn`。
+- 卡片是白底圓角，沒有外框、陰影、漸層。間距由 `.pane`／`.flow`／`.stack` 的 `gap` 決定，不要用 margin。
+- 清單每一列都用 `.line`，小標題用 `label()`，依月份分組用 `monthGroups()` + `dayMark()`。紀錄列點了用 `sheet()` 選編輯或刪除。
+- 標題和重點數字用明體 `--serif`。`fonts/title-serif.woff2` 是 Noto Serif TC 700 的子集（授權在 `fonts/OFL.txt`），只有分頁名稱、數字和幾個單位字；新增標題文字時要用 Google Fonts 的 `text=` 參數重新產生。
 - 觸控目標至少 46px，輸入框字級 16px（避免手機自動放大）。
 
 ## 測試方式

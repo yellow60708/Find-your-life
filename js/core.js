@@ -27,12 +27,6 @@ var HABIT_COLORS = {
   blue: ['#e1edf8', '#1d5c96'], coral: ['#fbe3da', '#9a4426']
 };
 var HABIT_ICONS = ['📖', '🏃', '🧘', '🌙', '💧', '🥗', '💪', '✍️', '🎸', '🧹', '💊', '🚶', '☀️', '📵', '🙏', '✅'];
-// 「顯示設定」裡可以隱藏的區塊：[在哪一頁, 名稱]
-var VIEW_SECTIONS = {
-  week: ['今日', '最近 7 天打卡'], plant: ['今日', '成長植物'], dots: ['今日', '每個習慣的 7 天紀錄'],
-  todos: ['今日', '今天的待辦'], goals: ['今日', '短期目標'],
-  grow: ['總覽', '成長卡'], wall: ['總覽', '年度打卡牆'], stats: ['總覽', '統計數字']
-};
 var DEFAULT_EXERCISES = ['臥推', '上斜臥推', '深蹲', '硬舉', '肩推', '引體向上', '槓鈴划船', '滑輪下拉', '二頭彎舉', '三頭下壓', '腿推', '腿彎舉', '跑步', '平板支撐'];
 
 function $(id) { return document.getElementById(id); }
@@ -66,22 +60,27 @@ function append(el, child) {
   else el.append(child);
 }
 
-// 紀錄列表左邊的日期：大大的「幾號」加星期（月份寫在群組標題）
+// 區塊小標題，右邊可以放「＋」
+function label(text, onAdd, addLabel) {
+  return h('div', { class: 'label' }, h('h2', null, text),
+    onAdd ? h('button', { type: 'button', class: 'add-btn', 'aria-label': addLabel, onclick: onAdd }, '＋') : null);
+}
+// 紀錄列表左邊的日期：幾號加星期（月份寫在群組標題）
 function dayMark(ds) {
   return h('span', { class: 'day-mark' }, h('b', null, String(parseDate(ds).getDate())), h('span', null, '週' + WEEKDAYS[parseDate(ds).getDay()]));
 }
 // 依月份分組：每個月一個小標題和一張卡片。items 要先排好序，row(item, i) 回傳一列
 function monthGroups(items, row) {
-  var out = [], card = null, month = '';
+  var out = [], card = null, month = '', thisYear = today().slice(0, 4);
   items.forEach(function (x, i) {
     if (x.date.slice(0, 7) !== month) {
       month = x.date.slice(0, 7);
-      card = h('div', { class: 'card log-card' });
-      out.push(h('h3', { class: 'group-title' }, Number(month.slice(0, 4)) + ' 年 ' + Number(month.slice(5)) + ' 月'), card);
+      card = h('div', { class: 'card' });
+      out.push(label((month.slice(0, 4) === thisYear ? '' : month.slice(0, 4) + ' 年 ') + Number(month.slice(5)) + ' 月'), card);
     }
     card.append(row(x, i));
   });
-  return h('div', { class: 'month-groups' }, out);
+  return h('div', { class: 'flow' }, out);
 }
 
 function emptyArt(src, text) {
@@ -278,14 +277,10 @@ function normalize(d) {
       return { id: str(x.id) || uid(), medId: str(x.medId), date: str(x.date), createdAt: Number(x.createdAt) || 0, ticked: Boolean(x.ticked) };
     }),
     meditationHabit: typeof d.meditationHabit === 'string' ? d.meditationHabit : null,
-    // 顯示設定：習慣的排法、隱藏的區塊；changed = 使用者自己改過（還原備份時才套用）
+    // 畫面：simple 簡潔版、full 完整版；changed = 使用者自己選過（還原備份時才套用）
     view: (function (v) {
       v = v && typeof v === 'object' ? v : {};
-      return {
-        habits: ['list', 'grid', 'group'].indexOf(v.habits) >= 0 ? v.habits : 'list',
-        hide: Array.isArray(v.hide) ? v.hide.map(str).filter(function (k, i, a) { return VIEW_SECTIONS[k] && a.indexOf(k) === i; }) : [],
-        changed: Boolean(v.changed)
-      };
+      return { mode: v.mode === 'full' ? 'full' : 'simple', changed: Boolean(v.mode && v.changed) };
     })(d.view),
     // 有使用 App（新增或修改資料）的日期，給打卡月曆用
     activeDays: Array.isArray(d.activeDays) ? d.activeDays.filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x); }) : [],
@@ -318,8 +313,13 @@ if (!data.habitsInit) {
 function save(keepOff) {
   if (keepOff !== true && data.checkins[today()] === 0) delete data.checkins[today()];
   if (data.activeDays.indexOf(today()) < 0) data.activeDays.push(today());
-  try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); }
-  catch (e) { toast('儲存失敗：瀏覽器空間可能已滿，請先備份'); }
+  persist();
   updateBackupDot();
   updateAppBadge();
 }
+// 只寫入、不算打卡（切換簡潔版／完整版用）
+function persist() {
+  try { localStorage.setItem(DATA_KEY, JSON.stringify(data)); }
+  catch (e) { toast('儲存失敗：瀏覽器空間可能已滿，請先備份'); }
+}
+function isFull() { return data.view.mode === 'full'; }

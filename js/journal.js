@@ -16,7 +16,7 @@ function renderJournal() {
   var entry = data.journal.find(function (e) { return e.id === editingEntryId; });
   var dateInput = h('input', { class: 'input', type: 'date', 'aria-label': '日期', value: entry ? entry.date : today() });
   var body = h('textarea', {
-    class: 'input journal-input', rows: 7, placeholder: '今天過得如何？想記下什麼？',
+    class: 'input journal-input', rows: 4, placeholder: '今天過得如何？', 'aria-label': '日記內容',
     value: entry ? entry.text : (localStorage.getItem(DRAFT_KEY) || ''),
     oninput: function (e) { if (!entry) localStorage.setItem(DRAFT_KEY, e.target.value); }
   });
@@ -37,7 +37,7 @@ function renderJournal() {
     renderJournal();
   }
 
-  var list = h('div', { class: 'journal-list' });
+  var list = h('div', { class: 'journal-list flow' });
   function renderList() {
     var q = journalQuery.trim().toLowerCase();
     var items = sortedJournal().filter(function (e) { return !q || e.text.toLowerCase().indexOf(q) >= 0 || e.date.indexOf(q) >= 0; });
@@ -52,14 +52,14 @@ function renderJournal() {
   renderList();
 
   append(root, [
-    h('div', { class: 'card sand stack' },
-      h('div', { class: 'row between gap' }, dateInput, entry ? h('span', { class: 'badge' }, '編輯中') : null),
+    h('div', { class: 'card stack form-card' },
       body,
+      // 簡潔版直接記在今天；完整版和修改時才選日期
+      isFull() || entry ? dateInput : null,
       h('div', { class: 'row gap' },
-        h('button', { type: 'button', class: 'btn primary grow', onclick: submit }, entry ? '儲存修改' : '儲存日記'),
+        h('button', { type: 'button', class: 'btn primary grow', onclick: submit }, entry ? '儲存修改' : '儲存'),
         entry ? h('button', { type: 'button', class: 'btn', onclick: function () { editingEntryId = null; renderJournal(); } }, '取消') : null)),
-    h('h2', { class: 'section-title' }, '日記 · ' + data.journal.length + ' 篇'),
-    data.journal.length ? search : null,
+    data.journal.length && (isFull() || journalQuery) ? search : null,
     list
   ]);
   if (currentTab === 'journal') {
@@ -67,25 +67,23 @@ function renderJournal() {
   }
 }
 function entryRow(e, i) {
-  var when = '（' + fmtDate(e.date) + '）';
-  return h('article', { class: 'log-row' + (i >= CV_FROM ? ' cv' : ''), 'aria-label': fmtDate(e.date) + ' 的日記' },
-    dayMark(e.date),
-    h('div', { class: 'log-body' },
-      h('p', { class: 'journal-body' }, e.text),
-      h('div', { class: 'row log-actions' },
-        h('button', { type: 'button', class: 'link', 'aria-label': '分享' + when, onclick: function () { shareText(fmtDate(e.date) + ' 日記', journalText(e)); } }, '分享'),
-        h('button', { type: 'button', class: 'link', 'aria-label': '編輯' + when, onclick: function () { editingEntryId = e.id; renderJournal(); window.scrollTo(0, 0); } }, '編輯'),
-        h('button', {
-          type: 'button', class: 'link danger-text', 'aria-label': '刪除' + when,
-          onclick: function () {
-            var preview = e.text.length > 60 ? e.text.slice(0, 60) + '…' : e.text;
-            confirmAsk('刪除 ' + fmtDate(e.date) + ' 的日記？', preview).then(function (ok) {
-              if (!ok) return;
-              data.journal = data.journal.filter(function (x) { return x !== e; });
-              if (editingEntryId === e.id) editingEntryId = null;
-              save();
-              renderJournal();
-            });
-          }
-        }, '刪除'))));
+  return h('button', { type: 'button', class: 'line log top' + (i >= CV_FROM ? ' cv' : ''), onclick: function () { entryMenu(e); } },
+    dayMark(e.date), h('span', { class: 'line-body journal-body' }, e.text));
+}
+function entryMenu(e) {
+  sheet({
+    title: fmtDate(e.date),
+    text: e.text.length > 120 ? e.text.slice(0, 120) + '…' : e.text,
+    actions: [{ value: 'edit', label: '編輯', cls: 'primary' }, { value: 'share', label: '分享' }, { value: 'del', label: '刪除', cls: 'danger' }, { value: '', label: '取消' }]
+  }).then(function (v) {
+    if (v === 'edit') { editingEntryId = e.id; renderJournal(); window.scrollTo(0, 0); }
+    else if (v === 'share') shareText(fmtDate(e.date) + ' 日記', journalText(e));
+    else if (v === 'del') confirmAsk('刪除 ' + fmtDate(e.date) + ' 的日記？', '刪除後無法復原。').then(function (ok) {
+      if (!ok) return;
+      data.journal = data.journal.filter(function (x) { return x !== e; });
+      if (editingEntryId === e.id) editingEntryId = null;
+      save();
+      renderJournal();
+    });
+  });
 }
