@@ -2,6 +2,8 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
+<!-- 只允許載入自己網站的檔案；data: 只給 CSS 裡的小圖示用。不能寫行內 script、style 屬性和 onclick -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f8f5ee">
 <meta name="color-scheme" content="light only">
@@ -15,7 +17,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="images/hero.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="preload" href="fonts/title-serif.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <header class="app-header">
@@ -60,16 +62,16 @@
 
 <datalist id="exercise-names"></datalist>
 <!-- 依序載入，共用同一個全域範圍；core 要第一個、main 要最後一個 -->
-<script src="js/core.js?v=14"></script>
-<script src="js/export.js?v=14"></script>
-<script src="js/workout.js?v=14"></script>
-<script src="js/weight.js?v=14"></script>
-<script src="js/today.js?v=14"></script>
-<script src="js/meditation.js?v=14"></script>
-<script src="js/journal.js?v=14"></script>
-<script src="js/checkin.js?v=14"></script>
-<script src="js/backup.js?v=14"></script>
-<script src="js/platform.js?v=14"></script>
-<script src="js/main.js?v=14"></script>
+<script src="js/core.js?v=15"></script>
+<script src="js/export.js?v=15"></script>
+<script src="js/workout.js?v=15"></script>
+<script src="js/weight.js?v=15"></script>
+<script src="js/today.js?v=15"></script>
+<script src="js/meditation.js?v=15"></script>
+<script src="js/journal.js?v=15"></script>
+<script src="js/checkin.js?v=15"></script>
+<script src="js/backup.js?v=15"></script>
+<script src="js/platform.js?v=15"></script>
+<script src="js/main.js?v=15"></script>
 </body>
 </html>

@@ -160,7 +160,7 @@ function focusLater(selector) {
   }, 80);
 }
 function runShortcut(p) {
-  var tab = panes[p.tab] ? p.tab : null;
+  var tab = isTab(p.tab) ? p.tab : null;
   if (p.act === 'start') {
     // 今天 4 小時內開過的訓練就接著練，不要多開一筆空的
     var recent = sortedWorkouts().find(function (w) { return w.date === today() && Date.now() - w.createdAt < 4 * 3600000; });
@@ -294,7 +294,7 @@ function restoreAfterUpdate() {
   var r = null;
   try { r = JSON.parse(sessionStorage.getItem(RESUME_KEY)); sessionStorage.removeItem(RESUME_KEY); } catch (e) { r = null; }
   if (!r || typeof r !== 'object') return;
-  if (panes[r.tab]) currentTab = r.tab;
+  if (isTab(r.tab)) currentTab = r.tab;
   if (r.workout && data.workouts.some(function (w) { return w.id === r.workout; })) editingWorkoutId = r.workout;
 }
 function whatsNew() {

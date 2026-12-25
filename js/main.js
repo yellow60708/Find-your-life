@@ -5,8 +5,10 @@
 
 // ---------- 分頁 ----------
 var panes = { workout: renderWorkout, weight: renderWeight, goals: renderToday, meditation: renderMeditation, journal: renderJournal, data: renderData };
+// 判斷分頁存不存在一律用這個：panes[t] 會把 constructor 這類物件內建名稱也當成有效分頁
+function isTab(t) { return Object.prototype.hasOwnProperty.call(panes, t); }
 var currentTab = localStorage.getItem(TAB_KEY);
-if (!panes[currentTab]) currentTab = 'goals';
+if (!isTab(currentTab)) currentTab = 'goals';
 var renderedDay = today();
 
 // 底部 4 個分頁；「身體」「心靈」裡面各有兩頁，用標題右邊的按鈕切換

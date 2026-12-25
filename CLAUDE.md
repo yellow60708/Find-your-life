@@ -38,6 +38,8 @@
 - 規則：
   - 函式只在被呼叫時才找名字，所以檔案之間可以互相呼叫；但**載入時就執行的程式（最外層的 `var x = f()`、`if`）只能用前面檔案的東西**。
   - 新增最外層的名字前先確認沒重複，也不要取 `name`、`status`、`open`、`close`、`top` 這類瀏覽器內建的全域名稱。
+  - 判斷分頁名稱存不存在一律用 `isTab(t)`，不要用 `panes[t]`（`constructor` 這類物件內建名稱會被當成有效分頁，讓 App 變空白）。
+  - `index.html` 有 CSP（`default-src 'self'`）：不能用行內 `<script>`、HTML 裡的 `style=""` 或 `onclick=""`、外部網址的檔案、`eval`。用 `h()` 設定 `style` 和事件沒問題。
   - 新增檔案要同時加進 `index.html` 和 `service-worker.js` 的 `APP_FILES`。
 - 用 `h(tag, props, ...children)` 建立 DOM，`append()` 會略過 null。
 - `svgEl()` 建立 SVG 元素，用在體重曲線和進度環。
@@ -92,7 +94,7 @@
 
 Service Worker 不會自動接手：新版本裝好後畫面下方會出現「有新版本・立即更新」。
 
-目前版本是 **v14**。
+目前版本是 **v15**。
 
 ## 設計
 - 使用者要的簡潔是「東西少、有質感」，**不是把字放大**。頁面標題 21px、重點數字 25px、內文 15px、輔助 12.5px。

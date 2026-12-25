@@ -1,0 +1,24 @@
+Copyright (c) 2026 yellow60708. All rights reserved.
+版權所有 (c) 2026 yellow60708，保留一切權利。
+
+未經作者事先書面同意，不得使用、複製、修改、散布、再授權或商業利用本專案的
+任何內容，包括程式碼、插畫、圖示與文字。
+
+一般使用者可以透過作者公開的網站使用本 App，作個人用途。
+
+No permission is granted to use, copy, modify, distribute, sublicense, or
+commercially exploit any part of this project, including its source code,
+illustrations, icons, and text, without the author's prior written consent.
+End users may use the app for personal purposes through the website published
+by the author.
+
+本專案按「現狀」提供，不附帶任何明示或默示的保證；作者不對使用本專案所生的
+任何損害負責。
+This project is provided "as is", without warranty of any kind. The author is
+not liable for any damages arising from its use.
+
+例外 / Exception
+fonts/title-serif.woff2 是 Noto Serif TC 的子集，採用 SIL Open Font License 1.1，
+不受上述限制，授權文字見 fonts/OFL.txt。
+fonts/title-serif.woff2 is a subset of Noto Serif TC, licensed under the SIL
+Open Font License 1.1; see fonts/OFL.txt.

@@ -61,3 +61,8 @@ python -m http.server 8765
 新增圖片（例如放進 `images/`）時，也要把路徑加進 `service-worker.js` 的 `APP_FILES`，離線才看得到。
 
 如果手機還是顯示舊畫面：到瀏覽器設定清除 `yellow60708.github.io` 的網站資料後重新開啟（會清掉手機上的紀錄，請先備份）。
+
+## 授權
+
+版權所有，保留一切權利。未經作者書面同意，不得使用、修改、散布或商用本專案的程式碼、插畫與圖示，詳見 [LICENSE](LICENSE)。
+標題字型 Noto Serif TC 採用 SIL Open Font License，授權文字在 [fonts/OFL.txt](fonts/OFL.txt)。
